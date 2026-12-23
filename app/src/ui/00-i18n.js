@@ -32,7 +32,6 @@ const EN = {
   'Nombre': 'Name', 'Rol': 'Role', 'Nombre y apellidos': 'Full name', 'Elige tu rol': 'Choose your role', 'Guardar': 'Save', 'Omitir': 'Skip',
   'Asistente en tres pasos: organización y categoría, funciones de negocio con sus objetivos de recuperación y resumen de lo que exige el ENS.': 'Three-step wizard: organisation and category, business functions with their recovery objectives, and a summary of what the ENS requires.',
   'Crear proyecto': 'Create project', 'Importar un proyecto': 'Import a project',
-  'Abre un proyecto exportado desde KAIROS en formato JSON. Todo lo importado se valida antes de usarse.': 'Open a project exported from KAIROS as JSON. Everything imported is validated before use.',
   'Elegir fichero .json': 'Choose .json file', 'Abrir un caso de ejemplo': 'Open a sample case',
   'Tres organizaciones ficticias con planes en distinto estado, incluido el caso de clase TechServ.': 'Three fictitious organisations with plans at different stages, including the TechServ class case.',
   'Ver casos': 'See cases', 'Tus proyectos': 'Your projects', 'Abrir': 'Open', 'Continuar': 'Continue', 'Abrir caso': 'Open case',
@@ -124,7 +123,6 @@ const EN = {
   'Warm site · activación en horas': 'Warm site · activation in hours', 'Cold site · espacio y suministros': 'Cold site · space and supplies',
   'Recuperación en la nube': 'Cloud recovery', 'Ubicación': 'Location', 'Distancia a la sede (km)': 'Distance from headquarters (km)',
   'Tiempo de activación (h)': 'Activation time (h)', 'Capacidad e infraestructura': 'Capacity and infrastructure',
-  'Categoría ALTA: el ENS exige medios alternativos probados (op.cont.4).': 'HIGH category: the ENS requires tested alternative means (op.cont.4).',
   // Pruebas
   'Un plan sin probar es un plan sin validar. Registra cada ejercicio con el RTO y el RPO medidos: se comparan con los objetivos del BIA.': 'An untested plan is an unvalidated plan. Record each exercise with the measured RTO and RPO: they are compared with the BIA objectives.',
   'Registrar prueba': 'Record test', 'Restauración de copia': 'Backup restore', 'Ejercicio de mesa': 'Tabletop exercise', 'Simulacro técnico': 'Technical drill', 'Conmutación real': 'Live failover',
@@ -147,7 +145,7 @@ const EN = {
   'Proveedores con plazo compatible y continuidad verificada': 'Suppliers with compatible times and verified continuity',
   'Revisión periódica programada y aprobación de la dirección': 'Periodic review scheduled and management approval',
   'Equipo de crisis con suplentes': 'Crisis team with deputies', 'Criterio de activación objetivo y anterior al RTO': 'Objective activation criterion, earlier than the RTO',
-  'Canal de comunicación independiente de los sistemas': 'Communication channel independent of the systems', 'Medios alternativos a tiempo (categoría ALTA)': 'Alternative means on time (HIGH category)',
+  'Canal de comunicación independiente de los sistemas': 'Communication channel independent of the systems',
   'Estrategia de recuperación que alcanza el RTO': 'Recovery strategy that meets the RTO', 'Procedimiento paso a paso con criterio de éxito': 'Step-by-step procedure with success criterion',
   'Copias que cumplen el RPO, con restauración probada': 'Backups that meet the RPO, with tested restores', 'Regla 3-2-1, cifrado y copia inmutable': '3-2-1 rule, encryption and immutable copy',
   'Pruebas periódicas con RTO y RPO medidos dentro de objetivo': 'Periodic tests with measured RTO and RPO within objective', 'Carencias de las pruebas con acción correctiva': 'Test gaps with corrective action',
@@ -196,7 +194,6 @@ const EN = {
   'Fijar un umbral de tiempo sin servicio que active el plan sin esperar a una decisión ad hoc.': 'Set a downtime threshold that activates the plan without waiting for an ad hoc decision.',
   'No hay canal secundario que funcione con los sistemas caídos.': 'There is no secondary channel that works with the systems down.',
   'Definir un canal alternativo (telefonía móvil, mensajería externa, lista de contactos impresa).': 'Define an alternative channel (mobile phones, external messaging, printed contact list).',
-  'Sistema de categoría ALTA sin sitio alternativo ni medios alternativos documentados.': 'HIGH-category system without an alternate site or documented alternative means.',
   'Disponer de un sitio de recuperación o de medios manuales probados para los servicios esenciales.': 'Have a recovery site or tested manual means for essential services.',
   'Mejorar la preparación del sitio alternativo o revisar qué funciones dependen de él.': 'Improve the alternate site’s readiness or review which functions depend on it.',
   'Corregir la causa, repetir la prueba y actualizar el BIA si el objetivo no es realista.': 'Fix the cause, repeat the test and update the BIA if the objective is unrealistic.',
@@ -284,14 +281,13 @@ const EN = {
   'Estrategias de recuperación: réplica activa con conmutación automática (minutos), réplica periódica con conmutación semiautomática (horas) y restauración manual desde copia (un día o más).': 'Recovery strategies: active replica with automatic failover (minutes), periodic replica with semi-automatic failover (hours) and manual restore from backup (a day or more).',
   'Regla 3-2-1': '3-2-1 rule', 'Tres copias de los datos, en dos soportes distintos y una fuera de la sede. Hoy se completa con una copia inmutable o desconectada frente al ransomware.': 'Three copies of the data, on two different media and one off-site. Today it is completed with an immutable or offline copy against ransomware.',
   'Prueba en la que el equipo recorre un escenario sin ejecutar acciones técnicas. Detecta roles confusos y decisiones sin dueño.': 'A test in which the team walks through a scenario without carrying out technical actions. It exposes unclear roles and decisions without an owner.',
-  'Instalación donde se recuperan los servicios si la principal no está disponible. El ENS lo exige, o medios alternativos equivalentes, en categoría ALTA (op.cont.4).': 'Facility where services are recovered if the main one is unavailable. The ENS requires it, or equivalent alternative means, in the HIGH category (op.cont.4).',
   'NC mayor / NC menor': 'Major NC / minor NC', 'No conformidades. La mayor compromete un requisito; la menor es un incumplimiento puntual. La observación es una oportunidad de mejora.': 'Nonconformities. A major one compromises a requirement; a minor one is an isolated lapse. An observation is an improvement opportunity.',
   'Regla': 'Rule', 'Qué comprueba': 'What it checks', 'Referencia': 'Reference',
   'Moverse y abrir en el buscador': 'Move and open in search', 'Cerrar buscador, menús y diálogos': 'Close search, menus and dialogs', 'Abrir la ayuda': 'Open help',
   'Ir al panel': 'Go to the dashboard', 'Ir a funciones': 'Go to functions', 'Ir a dependencias': 'Go to dependencies', 'Ir a recuperación': 'Go to recovery',
   'Ir a pruebas': 'Go to tests', 'Ir a la preauditoría': 'Go to the pre-audit', 'luego': 'then', 'y': 'and',
   '¿En qué se diferencia de la plantilla de BIA y BCP?': 'How is it different from the BIA and BCP template?',
-  'La plantilla recoge los datos; KAIROS además calcula. Recorre las dependencias para saber cuándo vuelve cada función, compara el RPO con la frecuencia real de las copias, comprueba que el plan se activa antes de que venza el RTO y que el sitio alternativo llega a tiempo, y revisa todo con 29 reglas.': 'The template collects the data; KAIROS also calculates. It follows the dependencies to know when each function is back, compares the RPO with the real backup frequency, checks that the plan activates before the RTO expires and that the alternate site arrives on time, and reviews everything with 29 rules.',
+  'La plantilla recoge los datos; KAIROS además calcula. Recorre las dependencias para saber cuándo vuelve cada función, compara el RPO con la frecuencia real de las copias, comprueba que el plan se activa antes de que venza el RTO y que el sitio alternativo llega a tiempo, y revisa todo con 30 reglas.': 'The template collects the data; KAIROS also calculates. It follows the dependencies to know when each function is back, compares the RPO with the real backup frequency, checks that the plan activates before the RTO expires and that the alternate site arrives on time, and reviews everything with 30 rules.',
   '¿Por qué no se exige que el RPO sea menor que el RTO?': 'Why isn’t the RPO required to be below the RTO?',
   'Porque miden cosas distintas: el RTO es tiempo sin servicio y el RPO, datos perdidos. Una función puede tolerar 24 h de parada y ninguna pérdida de datos (RPO 0, RTO 24 h). Lo que sí se exige es RTO menor que MTPD.': 'Because they measure different things: the RTO is downtime and the RPO is lost data. A function can tolerate 24 h of downtime and no data loss (RPO 0, RTO 24 h). What is required is an RTO below the MTPD.',
   '¿Cómo se calcula el RTO alcanzable?': 'How is the achievable RTO calculated?',
@@ -300,7 +296,6 @@ const EN = {
   'Solo los marcados como «guarda datos de la función». Las copias de configuración de red o del directorio no determinan la pérdida de datos de negocio.': 'Only those marked as “holds the function’s data”. Network or directory configuration backups do not determine business data loss.',
   '¿Dónde se guardan mis datos?': 'Where is my data stored?', 'Solo en este navegador. No hay servidor ni cuentas. Usa Ajustes → Copia de seguridad para llevarte tus proyectos a otro equipo.': 'Only in this browser. There is no server and no accounts. Use Settings → Backup to take your projects to another computer.',
   '¿Sirve para organizaciones fuera del ENS?': 'Does it work for organisations outside the ENS?',
-  'Sí. Las reglas de ISO 22301 e ISO/IEC 27001 aplican igual; la categoría solo modula qué se exige de op.cont.2 a op.cont.4.': 'Yes. The ISO 22301 and ISO/IEC 27001 rules apply all the same; the category only adjusts what is required from op.cont.2 to op.cont.4.',
   'Diseño y desarrollo · Junior Pentester · eJPTv2 · AI Governance (ISO 42001)': 'Design and development · Junior Pentester · eJPTv2 · AI Governance (ISO 42001)',
   'Portafolio': 'Portfolio', 'Correo': 'Email', 'Otras herramientas del autor:': 'Other tools by the author:', '(ENS, ISO/IEC 27001, NIS2 e ISO/IEC 42001) y': '(ENS, ISO/IEC 27001, NIS2 and ISO/IEC 42001) and',
   '(categorización, MAGERIT y SoA).': '(categorisation, MAGERIT and SoA).',
@@ -395,10 +390,6 @@ const EN_RE = [
   [reT('El RTO más exigente de una función crítica es §T\\. El plan se activaría con el objetivo ya incumplido\\.'), (m, a) => `The tightest RTO of a critical function is ${tH(a)}. The plan would activate with the objective already missed.`],
   [reT('El RTO más exigente de una función crítica es §T\\. El plan se activa §T antes\\.'), (m, a, b) => `The tightest RTO of a critical function is ${tH(a)}. The plan activates ${tH(b)} earlier.`],
   [reT('El RTO más exigente de una función crítica es §T\\. Falta el umbral de activación\\.'), (m, a) => `The tightest RTO of a critical function is ${tH(a)}. The activation threshold is missing.`],
-  [/^(.+) Si la organización no está sujeta al ENS, elige la categoría que mejor refleje su exigencia\.$/, (m, a) => `${tr(a)} If the organisation is not subject to the ENS, choose the category that best reflects its requirements.`],
-  [/^Se exige el análisis de impacto \(op\.cont\.1\)\.$/, 'The impact analysis is required (op.cont.1).'],
-  [/^Se exigen el análisis de impacto, el plan de continuidad y las pruebas periódicas \(op\.cont\.1 a op\.cont\.3\)\.$/, 'The impact analysis, the continuity plan and periodic testing are required (op.cont.1 to op.cont.3).'],
-  [/^Se exigen además medios alternativos \(op\.cont\.4\): sitio de recuperación o procedimientos manuales probados\.$/, 'Alternative means are also required (op.cont.4): a recovery site or tested manual procedures.'],
   [/^Análisis de impacto \(BIA\), plan de continuidad \(BCP\) y recuperación ante desastres \(DRP\) en un mismo modelo\. KAIROS recorre la cadena de dependencias para calcular cuándo vuelve cada función, compara el RPO con las copias reales y revisa el plan con (\d+) reglas de ISO 22301 y del ENS\.$/, 'Business impact analysis (BIA), business continuity plan (BCP) and disaster recovery (DRP) in a single model. KAIROS follows the dependency chain to calculate when each function is back, compares the RPO with the real backups and reviews the plan with $1 ISO 22301 and ENS rules.'],
   [/^(\d+) reglas revisan la coherencia del análisis de impacto, el plan y las pruebas\. Prepara la auditoría; no la sustituye\.$/, '$1 rules check the consistency of the impact analysis, the plan and the tests. It prepares the audit; it does not replace it.'],
   [/^Se muestran las (\d+) funciones con el RTO más exigente de (\d+)\.$/, 'Showing the $1 functions with the tightest RTO out of $2.'],
@@ -464,9 +455,9 @@ function translateDom(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const n of nodes) { if (n.parentElement && blocked.has(n.parentElement)) continue; const next = tr(n.nodeValue); if (next !== n.nodeValue) n.nodeValue = next; }
-  root.querySelectorAll('[placeholder], [aria-label], [title]').forEach((el) => {
+  root.querySelectorAll('[placeholder], [aria-label], [title], [data-l]').forEach((el) => {
     if (el.closest('script, style, .no-tr')) return;
-    for (const attr of ['placeholder', 'aria-label', 'title']) { if (!el.hasAttribute(attr)) continue; const next = tr(el.getAttribute(attr)); if (next !== el.getAttribute(attr)) el.setAttribute(attr, next); }
+    for (const attr of ['placeholder', 'aria-label', 'title', 'data-l']) { if (!el.hasAttribute(attr)) continue; const next = tr(el.getAttribute(attr)); if (next !== el.getAttribute(attr)) el.setAttribute(attr, next); }
   });
 }
 function localize() {

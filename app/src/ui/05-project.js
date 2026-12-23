@@ -10,7 +10,7 @@ const tickLabel = (h) => (h === 0 ? '0' : h < 24 ? `${h} h` : `${h / 24} d`);
 
 /* Recuperación por función: barra hasta el RTO alcanzable; lo que excede el RTO, en rojo; marcas de RTO y MTPD */
 function chartFunciones() {
-  const rows = calc.funciones.filter((x) => x.rto !== null).sort((a, b) => a.rto - b.rto);
+  const rows = calc.funciones.filter((x) => x.rto !== null && x.rtoAlcanzable !== null).sort((a, b) => a.rto - b.rto);
   if (!rows.length) return emptyState('hourglass', 'Sin objetivos de recuperación', 'Define el RTO de las funciones para ver si vuelven a tiempo.');
   const max = Math.max(24, ...rows.map((x) => Math.max(x.rtoAlcanzable, x.rto, x.mtpd || 0)));
   const L = 220, W = 400, RH = 34, top = 8; const H = top + rows.length * RH + 28;
@@ -36,11 +36,11 @@ function chartFunciones() {
  * estrategias actuales (verde dentro del RTO, rojo lo que lo excede) y la marca indica el RTO. Escala comprimida
  * (log1p) para que quepan minutos y días en la misma vuelta; la vuelta completa abarca 330°. */
 const dialRows = (r) => r.funciones.filter((x) => x.rto !== null).sort((a, b) => a.rto - b.rto || a.id.localeCompare(b.id)).slice(0, 7)
-  .map((x) => ({ id: x.id, nombre: x.nombre, rto: x.rto, ach: x.rtoAlcanzable, ok: x.rtoAlcanzable <= x.rto + 1e-9, mtpd: x.mtpd }));
+  .map((x) => ({ id: x.id, nombre: x.nombre, rto: x.rto, ach: x.rtoAlcanzable, ok: x.cumpleRto === true, dudosa: x.cumpleRto === null, mtpd: x.mtpd }));
 function dial(rows, opt = {}) {
   const S = 400, c = S / 2, R0 = 150, N = Math.max(1, rows.length);
   const step = Math.min(20, N > 1 ? 76 / (N - 1) : 20); const RW = Math.max(7, Math.round(step * 0.68));
-  const max = Math.max(72, ...rows.map((r) => Math.max(r.ach, r.rto)));
+  const max = Math.max(72, ...rows.map((r) => Math.max(r.ach || 0, r.rto)));
   const f = tScale(max, 1); const A0 = -Math.PI / 2; const SW = Math.PI * 2 * (330 / 360);
   const pt = (r, t) => { const a = A0 + t * SW; return [c + r * Math.cos(a), c + r * Math.sin(a)]; };
   const n2 = (v) => Math.round(v * 100) / 100;
@@ -51,12 +51,12 @@ function dial(rows, opt = {}) {
     g += `<line x1="${n2(x0)}" y1="${n2(y0)}" x2="${n2(x1)}" y2="${n2(y1)}" class="d-tick"/><text x="${n2(lx)}" y="${n2(ly + 4)}" class="d-lab" text-anchor="middle">${tickLabel(t)}</text>`;
   }
   rows.forEach((r, i) => {
-    const R = R0 - i * step; const tR = f(r.rto); const tA = f(r.ach);
-    const tip = `${r.id} · ${r.nombre}: vuelve a las ${fmtH(r.ach)} · RTO ${fmtH(r.rto)}`;
+    const R = R0 - i * step; const tR = f(r.rto); const sinDato = r.dudosa && r.ach === null; const tA = r.sinVuelta ? 1 : f(r.ach || 0);
+    const tip = r.sinVuelta ? `${r.id} · ${r.nombre}: sin vuelta demostrable · RTO ${fmtH(r.rto)}` : r.dudosa ? `${r.id} · ${r.nombre}: sin confirmar · RTO ${fmtH(r.rto)}` : `${r.id} · ${r.nombre}: vuelve a las ${fmtH(r.ach)} · RTO ${fmtH(r.rto)}`;
     const [k0x, k0y] = pt(R - RW / 2 - 3, tR); const [k1x, k1y] = pt(R + RW / 2 + 3, tR);
     g += `<g class="ring tipable" data-tip="${esc(tip)}" style="--i:${i}"><path d="${arc(R, 0, 1)}" class="d-track" stroke-width="${RW}"/>
-      <path d="${arc(R, 0, Math.min(tA, tR))}" class="d-ok" stroke-width="${RW}" pathLength="1"/>
-      ${r.ok ? '' : `<path d="${arc(R, tR, tA)}" class="d-late" stroke-width="${RW}" pathLength="1"/>`}
+      ${r.sinVuelta || sinDato ? '' : `<path d="${arc(R, 0, Math.min(tA, tR))}" class="d-ok${r.dudosa ? ' duda' : ''}" stroke-width="${RW}" pathLength="1"/>`}
+      ${r.ok || r.dudosa ? '' : r.sinVuelta ? `<path d="${arc(R, 0, 1)}" class="d-late" stroke-width="${RW}" pathLength="1"/>` : `<path d="${arc(R, tR, tA)}" class="d-late" stroke-width="${RW}" pathLength="1"/>`}
       <line x1="${n2(k0x)}" y1="${n2(k0y)}" x2="${n2(k1x)}" y2="${n2(k1y)}" class="d-rto"/></g>`;
   });
   const ok = rows.filter((r) => r.ok).length;
@@ -77,7 +77,7 @@ function vPanel() {
   const ultima = calc.pruebas.find((p) => p.resultado !== 'Cancelado' && p.fecha);
   const urg = calc.checks.filter((c) => c.sev === 'NC mayor').slice(0, 5);
   const ensCard = (e) => `<div class="ens-card ${e.aplica ? (e.ncMayor ? 'bad' : e.ncMenor ? 'warn' : 'good') : 'na'}"><code>${e.code}</code><b>${e.nombre}</b><span class="badge ${!e.aplica ? 'neutral' : e.ncMayor ? 'crit' : e.ncMenor ? 'warn' : 'ok'}">${e.estado}</span>${e.aplica && (e.ncMayor || e.ncMenor) ? `<small class="muted">${plural(e.ncMayor, 'NC mayor', 'NC mayores')} · ${plural(e.ncMenor, 'NC menor', 'NC menores')}</small>` : ''}</div>`;
-  const legend = rows.map((r) => `<li class="${r.ok ? 'ok' : 'bad'}"><span class="rl-dot" aria-hidden="true"></span><code>${esc(r.id)}</code><span class="rl-n">${esc(r.nombre)}</span><span class="rl-v num"><b>${fmtH(r.ach)}</b><small> / ${fmtH(r.rto)}</small></span></li>`).join('');
+  const legend = rows.map((r) => `<li class="${r.ok ? 'ok' : r.dudosa ? 'duda' : 'bad'}"><span class="rl-dot" aria-hidden="true"></span><code>${esc(r.id)}</code><span class="rl-n">${esc(r.nombre)}</span><span class="rl-v num"><b>${r.dudosa ? 'Sin confirmar' : fmtH(r.ach)}</b><small> / ${fmtH(r.rto)}</small></span></li>`).join('');
   return `${pageHead(esc(state.meta.organizacion || 'Proyecto'), 'Panel de continuidad', esc(state.meta.sistema || ''), `<button type="button" class="btn" data-act="export-plan">${icon('fileText', 16)}Plan (.md)</button><button type="button" class="btn primary" data-act="export-xlsx"${ui.busyXlsx ? ' disabled' : ''}>${icon('sheet', 16)}${ui.busyXlsx ? 'Generando…' : 'Excel'}</button>`)}
   <section class="stage">
     <div class="stage-dial">${rows.length ? dial(rows, { anim: ui.entering }) : emptyState('hourglass', 'Sin objetivos de recuperación', 'Define el RTO de las funciones para ver si vuelven a tiempo.')}</div>
@@ -85,7 +85,8 @@ function vPanel() {
       <span class="stage-k">Reloj de recuperación</span>
       <h2>${k.evaluables ? `${k.cumplenRto} de ${k.evaluables} funciones vuelven a tiempo` : 'Sin funciones con RTO'}</h2>
       <p>Cada anillo es una función. El arco llega hasta el momento en que vuelve con las estrategias actuales; la marca blanca es su RTO. En rojo, lo que llega tarde.</p>
-      ${rows.length ? `<ul class="ring-legend">${legend}</ul>${conRto > rows.length ? `<p class="small">Se muestran las ${rows.length} funciones con el RTO más exigente de ${conRto}.</p>` : ''}` : ''}
+      ${rows.length ? `<ul class="ring-legend">${legend}</ul>${conRto > 7 ? `<p class="small">Se muestran las ${rows.length} funciones con el RTO más exigente de ${conRto}.</p>` : ''}` : ''}
+      ${k.sinCalcular ? `<p class="small aviso">${icon('info', 15)}<span>${k.sinCalcular === 1 ? '1 función está sin confirmar: le falta algún dato para calcularla y no cuenta como «a tiempo».' : `${k.sinCalcular} funciones están sin confirmar: les falta algún dato para calcularlas y no cuentan como «a tiempo».`}</span></p>` : ''}
       <button type="button" class="btn sm on-dark" data-act="nav" data-view="recuperacion">Ver la secuencia de recuperación${icon('arrowRight', 15)}</button>
     </div>
   </section>
@@ -98,8 +99,18 @@ function vPanel() {
   <div class="grid g-main">
     <section class="card"><div class="card-head"><h2>Lo más urgente</h2><button type="button" class="btn sm ghost" data-act="nav" data-view="preauditoria">Ver todo${icon('arrowRight', 15)}</button></div>
       ${urg.length ? `<ul class="urg-list">${urg.map((c) => `<li><span class="dot crit"></span><div><b>${esc(c.titulo)}</b><small>${esc(c.ambito)} · <code>${c.id}</code></small></div></li>`).join('')}</ul>` : `<p class="muted">Sin no conformidades mayores.</p>`}</section>
-    <section class="card"><div class="card-head"><h2>Medidas de continuidad del ENS</h2>${catPill(state.meta.categoria)}</div><div class="ens-grid">${calc.ens.map(ensCard).join('')}</div></section>
-  </div>`;
+    <section class="card"><div class="card-head"><h2>Medidas de continuidad del ENS</h2>${catPill(state.meta.categoria)}</div><div class="ens-grid">${calc.ens.map(ensCard).join('')}</div><p class="muted small" style="margin-top:12px">${CAT_TXT[E.nivelD(state)]}</p></section>
+  </div>
+  ${datosProyecto()}`;
+}
+
+/* Datos del proyecto: se rellenan en el asistente y se corrigen aquí */
+function datosProyecto() {
+  const m = state.meta;
+  return `<details class="card datos" data-keep="datosOpen"${ui.datosOpen ? ' open' : ''}><summary><h2>Datos del proyecto</h2><span class="muted small">Nombre, alcance, categoría y nivel de disponibilidad</span>${icon('chevronDown', 18, 'chev')}</summary>
+    <div class="form-grid g4">${fld('Nombre del proyecto', inTxt('meta.nombre', m.nombre), 'span2')}${fld('Organización', inTxt('meta.organizacion', m.organizacion), 'span2')}
+      ${fld('Sistema', inTxt('meta.sistema', m.sistema), 'span2')}${fld('Categoría del sistema (ENS)', `<select data-set="meta.categoria" id="mt-cat">${E.CATEGORIAS.map((c) => opt(c, c, m.categoria)).join('')}</select>`)}${fld('Nivel de disponibilidad (ENS)', `<select data-set="meta.disponibilidad" id="mt-disp">${selDisp(m)}</select>`, '', 'dispo')}
+      ${fld('Responsable del análisis', inTxt('meta.responsable', m.responsable), 'span4')}${fld('Alcance del análisis', inArea('meta.alcance', m.alcance), 'span4')}</div></details>`;
 }
 
 /* --- Funciones e impacto (BIA) --- */
@@ -114,7 +125,7 @@ function vFunciones() {
     const head = `<button type="button" class="row-head" data-act="f-toggle" data-id="${esc(x.id)}" aria-expanded="${open}" aria-controls="fd-${esc(x.id)}">
       <code>${esc(x.id)}</code><span class="rh-name"><b>${esc(x.nombre)}</b><small>${esc(f.responsable || 'Sin responsable')}</small></span>
       ${critBadge(x.criticidad)}${curvaMini(x.curva)}
-      <span class="rh-kv"><small>RTO</small><b>${fmtH(x.rto)}</b></span><span class="rh-kv"><small>Vuelve</small><b class="${x.cumpleRto === false ? 'crit-t' : ''}">${fmtH(x.rtoAlcanzable)}</b></span>
+      <span class="rh-kv"><small>RTO</small><b>${fmtH(x.rto)}</b></span><span class="rh-kv"><small>Vuelve</small><b class="${x.cumpleRto === false ? 'crit-t' : ''}">${x.duda && x.cumpleRto !== false ? 'Sin confirmar' : fmtH(x.rtoAlcanzable)}</b></span>
       <span class="rh-kv"><small>RPO</small><b class="${x.cumpleRpo === false ? 'crit-t' : ''}">${fmtH(x.rpo)}</b></span>${icon('chevronDown', 18, 'chev')}</button>`;
     if (!open) return `<article class="row-card">${head}</article>`;
     const p = `funciones.${i}`;
@@ -125,15 +136,15 @@ function vFunciones() {
     const res = `<dl class="kv compact">
       <dt>Criticidad</dt><dd>${critBadge(x.criticidad)}</dd>
       <dt>MTPD que admite el impacto</dt><dd>${x.mtpdMatriz === null ? 'Más de 7 días' : fmtH(x.mtpdMatriz)}${x.mtpd !== null && x.mtpdMatriz !== null && x.mtpd > x.mtpdMatriz ? ' <span class="badge warn">Declarado mayor</span>' : ''}</dd>
-      <dt>Vuelve con lo actual</dt><dd>${fmtH(x.rtoAlcanzable)} ${okBadge(x.cumpleRto, 'Dentro del RTO', 'Fuera del RTO')}</dd>
+      <dt>Vuelve con lo actual</dt><dd>${fmtH(x.rtoAlcanzable)} ${okBadge(x.cumpleRto, 'Dentro del RTO', 'Fuera del RTO')}${x.duda ? `<small class="muted">${esc(dudaTxt(x.duda))}</small>` : ''}</dd>
       <dt>Marca el ritmo</dt><dd>${esc(causaTxt(x.rtoCausa))}</dd>
       <dt>Pérdida de datos posible</dt><dd>${x.rpoAlcanzable === null ? 'Sin activos con datos' : x.rpoAlcanzable === Infinity ? 'Sin copia' : fmtH(x.rpoAlcanzable)} ${okBadge(x.cumpleRpo, 'Dentro del RPO', 'Fuera del RPO')}</dd>
       <dt>Coste de parar hasta el RTO</dt><dd>${eur(x.impactoRto)}</dd>
-      <dt>Coste con la recuperación actual</dt><dd>${eur(x.impactoAlcanzable)}${x.exposicion ? ` <span class="badge crit">+${eur(x.exposicion)}</span>` : ''}</dd></dl>`;
+      <dt>Coste con la recuperación actual</dt><dd>${x.rtoAlcanzable === null ? '—' : eur(x.impactoAlcanzable)}${x.exposicion ? ` <span class="badge crit">+${eur(x.exposicion)}</span>` : ''}</dd></dl>`;
     return `<article class="row-card open">${head}<div class="row-body" id="fd-${esc(x.id)}">
       <div class="form-grid g4">
         ${fld('Nombre', inTxt(`${p}.nombre`, f.nombre), 'span2')}${fld('Responsable', inTxt(`${p}.responsable`, f.responsable), 'span2')}
-        ${fld('RTO (horas)', inNum(`${p}.rto`, f.rto))}${fld('RPO (horas)', inNum(`${p}.rpo`, f.rpo))}${fld('MTPD (horas)', inNum(`${p}.mtpd`, f.mtpd))}${fld('Coste por hora (€)', `<input type="number" min="0" step="any" data-set="${p}.costeHora" data-type="num" value="${esc(f.costeHora)}">`)}
+        ${fld('RTO (horas)', inNum(`${p}.rto`, f.rto), '', 'rto')}${fld('RPO (horas)', inNum(`${p}.rpo`, f.rpo), '', 'rpo')}${fld('MTPD (horas)', inNum(`${p}.mtpd`, f.mtpd), '', 'mtpd')}${fld('Coste por hora (€)', `<input type="number" min="0" step="any" data-set="${p}.costeHora" data-type="num" value="${esc(f.costeHora)}">`, '', 'coste')}
         ${fld('Descripción', inArea(`${p}.descripcion`, f.descripcion), 'span2')}${fld('Alternativa manual o degradada', inArea(`${p}.alternativa`, f.alternativa, 'placeholder="Cómo se sigue prestando sin el sistema"'), 'span2')}
       </div>
       <h4>Impacto de la interrupción en el tiempo</h4><p class="muted small">0 Ninguno · 1 Bajo · 2 Medio · 3 Alto · 4 Crítico (inaceptable). El primer horizonte en «Crítico» marca el MTPD máximo defendible.</p>${matriz}
@@ -184,7 +195,7 @@ function grafoDependencias() {
     const o = n.o; let sub = '', cls = n.t;
     if (n.t === 'a') { const r = ax(o.id); sub = `${E.ESTRATEGIAS[o.estrategia].label} · listo a las ${fmtH(r.fin)}`; if (r.rtoObjetivo !== null && r.fin > r.rtoObjetivo + 1e-9) cls += ' bad'; }
     else if (n.t === 'p') sub = o.slaHoras === null ? 'Proveedor · sin plazo' : `Proveedor · ${fmtH(o.slaHoras)}`;
-    else { const r = fx(o.id); sub = `RTO ${fmtH(r.rto)} · vuelve ${fmtH(r.rtoAlcanzable)}`; if (r.cumpleRto === false) cls += ' bad'; }
+    else { const r = fx(o.id); sub = `RTO ${fmtH(r.rto)} · vuelve ${r.duda && r.cumpleRto !== false ? '?' : fmtH(r.rtoAlcanzable)}`; if (r.cumpleRto === false) cls += ' bad'; }
     const name = `${o.id} · ${o.nombre}`;
     return `<g class="node ${cls}"><rect x="${x}" y="${y}" width="${NW}" height="${NH}" rx="10"/><text x="${x + 10}" y="${y + 17}" class="n-t">${esc(cut(name, 26))}</text><text x="${x + 10}" y="${y + 33}" class="n-s">${esc(sub)}</text><title>${esc(name)}</title></g>`;
   }).join('');
@@ -204,7 +215,7 @@ function vDependencias() {
     <td><input type="text" data-set="proveedores.${i}.contrato" value="${esc(p.contrato)}" aria-label="Contrato" class="w-sm"></td>
     <td class="c"><label class="switch"><input type="checkbox" data-set="proveedores.${i}.bcmVerificado" data-type="bool" aria-label="Continuidad verificada"${p.bcmVerificado ? ' checked' : ''}><span></span></label></td>
     <td><button type="button" class="icon-btn sm" data-act="del-prov" data-i="${i}" aria-label="Eliminar ${esc(p.nombre)}">${icon('trash', 16)}</button></td></tr>`).join('');
-  return `${pageHead('ISO 22301 § 8.2.2 c', 'Dependencias', 'Qué necesita cada función para volver: activos TIC, otras funciones y proveedores. Si algo de lo que depende se recupera después de su RTO, la función tampoco llega.')}
+  return `${pageHead('ISO 22301 § 8.2.2', 'Dependencias', 'Qué necesita cada función para volver: activos TIC, otras funciones y proveedores. Si algo de lo que depende se recupera después de su RTO, la función tampoco llega.')}
   <section class="card"><div class="card-head"><h2>Mapa</h2><span class="muted small">${plural(deps.length, 'incidencia', 'incidencias')} de dependencias</span></div>${grafoDependencias()}</section>
   <section class="card"><div class="card-head"><h2>Proveedores</h2><button type="button" class="btn sm" data-act="add-prov">${icon('plus', 15)}Añadir proveedor</button></div>
     <p class="muted small">El plazo de restablecimiento comprometido (SLA) cuenta como tiempo de recuperación de las funciones que dependen del proveedor.</p>
@@ -256,7 +267,7 @@ function vRecuperacion() {
         ${fld('Nombre', inTxt(`${p}.nombre`, a.nombre), 'span2')}
         ${fld('Tipo', `<select data-set="${p}.tipo">${E.TIPOS_ACTIVO.map((t) => opt(t, t, a.tipo)).join('')}</select>`)}
         ${fld('Estrategia', `<select data-set="${p}.estrategia">${Object.entries(E.ESTRATEGIAS).map(([k, v]) => opt(k, v.label, a.estrategia)).join('')}</select>`)}
-        ${fld('Tiempo de recuperación (h)', inNum(`${p}.tiempoRecuperacion`, a.tiempoRecuperacion, `placeholder="${E.ESTRATEGIAS[a.estrategia].rto} (típico)"`))}
+        ${fld('Tiempo de recuperación (h)', inNum(`${p}.tiempoRecuperacion`, a.tiempoRecuperacion, `placeholder="${E.ESTRATEGIAS[a.estrategia].rto} (típico)"`), '', 'tiempo')}
         ${fld('Ubicación de la réplica o copia', inTxt(`${p}.ubicacion`, a.ubicacion), 'span2')}
         ${fld('Responsable', inTxt(`${p}.responsable`, a.responsable))}
         <div class="fld span4">${inChk(`${p}.datos`, a.datos, 'Guarda datos de las funciones (determina el RPO)')}</div>
@@ -280,9 +291,9 @@ function vCopias() {
   const filas = calc.activos.map((r) => {
     const i = aIdx(r.id); const a = state.activos[i]; const b = a.backup; const p = `activos.${i}.backup`;
     if (!b.aplica) return `<tr><td><code>${esc(a.id)}</code> ${esc(a.nombre)}${a.datos ? ' <span class="badge accent">datos</span>' : ''}</td><td class="c">${fmtH(r.rpoObjetivo)}</td><td colspan="8" class="muted small">Sin copia definida</td><td class="c"><label class="switch"><input type="checkbox" data-set="${p}.aplica" data-type="bool" aria-label="Copia de ${esc(a.nombre)}"><span></span></label></td></tr>`;
-    const lim = r.critico && a.datos ? 30 : 90; const dias = b.ultimaRestauracion ? E.diasEntre(b.ultimaRestauracion, today()) : null;
+    const lim = r.critico && a.datos ? 30 : 90; const ur = r.restauracion; const dias = ur.fecha ? E.diasEntre(ur.fecha, today()) : null;
     const rpoOk = !a.datos || r.rpoObjetivo === null || b.frecuenciaHoras === null ? null : b.frecuenciaHoras <= r.rpoObjetivo + 1e-9;
-    const restOk = dias === null ? false : dias <= lim && b.resultado !== 'Fallido';
+    const restOk = dias === null ? false : dias <= lim && ur.resultado !== 'Fallido';
     const chk = (k, l) => `<td class="c"><label class="switch"><input type="checkbox" data-set="${p}.${k}" data-type="bool" aria-label="${l}"${b[k] ? ' checked' : ''}><span></span></label></td>`;
     return `<tr><td><code>${esc(a.id)}</code> ${esc(a.nombre)}${a.datos ? ' <span class="badge accent">datos</span>' : ''}</td>
       <td class="c">${a.datos ? fmtH(r.rpoObjetivo) : '—'}</td>
@@ -290,7 +301,7 @@ function vCopias() {
       <td class="c">${inNum(`${p}.frecuenciaHoras`, b.frecuenciaHoras, 'class="w-sm num" aria-label="Frecuencia (horas)"')} ${rpoOk === false ? '<span class="badge crit">RPO</span>' : ''}</td>
       <td class="c"><input type="number" min="0" data-set="${p}.retencionDias" data-type="hrs" value="${b.retencionDias ?? ''}" class="w-sm num" aria-label="Retención (días)"></td>
       ${chk('offsite', 'Fuera de la sede')}${chk('cifrado', 'Cifrada')}${chk('inmutable', 'Inmutable o desconectada')}
-      <td><input type="date" data-set="${p}.ultimaRestauracion" value="${esc(b.ultimaRestauracion)}" aria-label="Última restauración" class="${restOk ? '' : 'late'}"></td>
+      <td><input type="date" data-set="${p}.ultimaRestauracion" value="${esc(b.ultimaRestauracion)}" aria-label="Última restauración" class="${restOk ? '' : 'late'}">${ur.prueba ? `<small class="muted ur">${esc(fmtDate(ur.fecha))} · ${esc(ur.prueba)}</small>` : ''}</td>
       <td><select data-set="${p}.resultado" aria-label="Resultado de la restauración">${['OK', 'Parcial', 'Fallido', 'Pendiente'].map((x) => opt(x, x, b.resultado)).join('')}</select></td>
       <td class="c"><label class="switch"><input type="checkbox" data-set="${p}.aplica" data-type="bool" aria-label="Copia de ${esc(a.nombre)}" checked><span></span></label></td></tr>`;
   }).join('');
@@ -319,7 +330,7 @@ function vCrisis() {
     ${b.equipo.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>Rol</th><th>Titular</th><th>Suplente</th><th>Teléfono 24 h</th><th>Responsabilidades</th><th></th></tr></thead><tbody>${equipo}</tbody></table></div>` : '<p class="muted">Sin equipo designado.</p>'}</section>
   <div class="grid g2">
     <section class="card"><h2>Activación</h2><div class="form-grid">
-      ${fld('Umbral de activación (horas sin servicio)', inNum('bcp.activacion.umbralHoras', um))}${fld('Persona autorizada', inTxt('bcp.activacion.autorizado', b.activacion.autorizado))}
+      ${fld('Umbral de activación (horas sin servicio)', inNum('bcp.activacion.umbralHoras', um), '', 'umbral')}${fld('Persona autorizada', inTxt('bcp.activacion.autorizado', b.activacion.autorizado))}
       ${fld('Escenarios predefinidos', inArea('bcp.activacion.escenarios', b.activacion.escenarios, 'rows="5"'), 'span2')}</div>${linea}</section>
     <section class="card"><h2>Comunicación</h2><div class="form-grid">
       ${fld('Canal principal', inTxt('bcp.comunicacion.primario', b.comunicacion.primario))}${fld('Canal si los sistemas caen', inTxt('bcp.comunicacion.secundario', b.comunicacion.secundario, 'placeholder="Telefonía móvil, mensajería externa, lista impresa"'))}
@@ -333,20 +344,11 @@ function vCrisis() {
     ${fld('Distancia a la sede (km)', `<input type="number" min="0" data-set="bcp.sitio.distanciaKm" data-type="hrs" value="${b.sitio.distanciaKm ?? ''}">`)}
     ${fld('Tiempo de activación (h)', inNum('bcp.sitio.rtoActivacion', b.sitio.rtoActivacion))}
     ${fld('Capacidad e infraestructura', inArea('bcp.sitio.capacidad', b.sitio.capacidad), 'span4')}</div>
-    ${state.meta.categoria === 'ALTA' ? `<p class="muted small">Categoría ALTA: el ENS exige medios alternativos probados (op.cont.4).</p>` : ''}</section>`;
+    ${E.nivelD(state) === 'ALTO' ? `<p class="muted small">Disponibilidad ALTA: el ENS exige medios alternativos probados (op.cont.4).</p>` : ''}</section>`;
 }
 
 /* --- Pruebas --- */
 function addPrueba() { const id = nextId('T-', state.pruebas); state.pruebas.unshift({ id, fecha: today(), tipo: 'tabletop', funciones: [], activos: [], rtoReal: null, rpoReal: null, resultado: 'OK', gaps: '', accion: '', responsable: '' }); ui.tOpen = id; if (ui.view !== 'pruebas') { commit(); go('pruebas'); } else commit('Prueba registrada'); }
-function proximas() {
-  const out = []; const hoy = today(); const add = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
-  for (const r of calc.activos) { const b = r.a.backup; if (!b.aplica || !r.critico) continue; const lim = r.a.datos ? 30 : 90; const prox = b.ultimaRestauracion ? add(b.ultimaRestauracion, lim) : hoy; out.push({ fecha: prox, que: `Restauración de ${r.id} · ${r.nombre}`, tipo: 'restauracion', vencida: prox <= hoy }); }
-  for (const x of calc.funciones.filter((f) => f.critica)) {
-    const ult = calc.pruebas.find((p) => p.resultado !== 'Cancelado' && p.fecha && ((p.funciones || []).includes(x.id)));
-    const prox = ult ? add(ult.fecha, 365) : hoy; out.push({ fecha: prox, que: `Ejercicio sobre ${x.id} · ${x.nombre}`, tipo: 'tabletop', vencida: prox <= hoy });
-  }
-  return out.sort((a, b) => a.fecha.localeCompare(b.fecha)).slice(0, 8);
-}
 function vPruebas() {
   const tipos = Object.entries(E.TIPOS_PRUEBA).map(([k, v]) => `<div class="card soft tipo-card">${icon(k === 'restauracion' ? 'hardDrive' : k === 'tabletop' ? 'users' : k === 'simulacro' ? 'flask' : 'zap', 20)}<b>${v.label}</b><small>Cada ${v.periodo} días como máximo</small></div>`).join('');
   const lista = state.pruebas.map((t, i) => {
@@ -354,7 +356,7 @@ function vPruebas() {
     const peor = objs.some((x) => (t.rtoReal !== null && x.rto !== null && t.rtoReal > x.rto) || (t.rpoReal !== null && x.rpo !== null && t.rpoReal > x.rpo));
     const head = `<button type="button" class="row-head" data-act="t-toggle" data-id="${esc(t.id)}" aria-expanded="${open}" aria-controls="td-${esc(t.id)}">
       <code>${esc(t.id)}</code><span class="rh-name"><b>${esc(E.TIPOS_PRUEBA[t.tipo].label)}</b><small>${esc(fmtDate(t.fecha))} · ${esc([...t.funciones, ...t.activos].join(', ') || 'Sin alcance')}</small></span>
-      <span class="badge ${t.resultado === 'OK' ? 'ok' : t.resultado === 'Parcial' ? 'warn' : t.resultado === 'Fallido' ? 'crit' : 'neutral'}">${esc(t.resultado)}</span>
+      <span class="badge ${t.resultado === 'OK' ? 'ok' : t.resultado === 'Parcial' ? 'warn' : t.resultado === 'Fallido' ? 'crit' : t.resultado === 'Planificada' ? 'accent' : 'neutral'}">${esc(t.resultado)}</span>
       <span class="rh-kv"><small>RTO medido</small><b class="${peor ? 'crit-t' : ''}">${fmtH(t.rtoReal)}</b></span><span class="rh-kv"><small>RPO medido</small><b>${fmtH(t.rpoReal)}</b></span>${icon('chevronDown', 18, 'chev')}</button>`;
     if (!open) return `<article class="row-card">${head}</article>`;
     const p = `pruebas.${i}`;
@@ -370,10 +372,10 @@ function vPruebas() {
       <div class="grid g2"><div><h4>Funciones probadas</h4>${checklist(`${p}.funciones`, state.funciones, t.funciones)}</div><div><h4>Activos probados</h4>${checklist(`${p}.activos`, state.activos, t.activos)}</div></div>
       <div class="row end"><button type="button" class="btn sm danger" data-act="del-prueba" data-i="${i}">${icon('trash', 15)}Eliminar ${esc(t.id)}</button></div></div></article>`;
   }).join('');
-  const prox = proximas();
+  const prox = agItems().slice(0, 5);
   return `${pageHead('ISO 22301 § 8.5 · ENS op.cont.3', 'Pruebas', 'Un plan sin probar es un plan sin validar. Registra cada ejercicio con el RTO y el RPO medidos: se comparan con los objetivos del BIA.', `<button type="button" class="btn primary" data-act="add-prueba">${icon('plus', 16)}Registrar prueba</button>`)}
   <div class="tipo-grid">${tipos}</div>
-  ${prox.length ? `<section class="card"><h2>Próximas pruebas</h2><ul class="prox-list">${prox.map((x) => `<li><span class="badge ${x.vencida ? 'crit' : 'neutral'}">${x.vencida ? 'Vencida' : esc(fmtDate(x.fecha))}</span><span>${esc(x.que)}</span></li>`).join('')}</ul></section>` : ''}
+  ${prox.length ? `<section class="card"><div class="card-head"><h2>Lo próximo en la agenda</h2><button type="button" class="btn sm ghost" data-act="nav" data-view="agenda">Ver la agenda${icon('arrowRight', 15)}</button></div><ul class="tareas">${prox.map(agTarea).join('')}</ul></section>` : ''}
   ${lista ? `<div class="row-list">${lista}</div>` : emptyState('flask', 'Sin pruebas', 'Registra el primer ejercicio: aunque sea de mesa, cuenta como evidencia.')}`;
 }
 
@@ -381,21 +383,21 @@ function vPruebas() {
 const accKey = (c) => `${c.id}|${c.ambito}`.slice(0, 200);
 function findingCard(c) {
   const a = state.acciones[accKey(c)] || { estado: 'Pendiente', responsable: '', fecha: '' }; const key = esc(accKey(c));
-  return `<article class="finding ${sevClass(c.sev)}"><div class="f-hd">${sevBadge(c.sev)}<code>${c.id}</code><span class="f-amb">${esc(c.ambito)}</span></div>
+  return `<article class="finding ${sevClass(c.sev)}" data-key="${key}"><div class="f-hd">${sevBadge(c.sev)}<code>${c.id}</code><span class="f-amb">${esc(c.ambito)}</span></div>
     <h3 class="f-t">${esc(c.titulo)}</h3><p class="f-d">${esc(c.detalle)}</p><p class="f-r">${icon('arrowRight', 14)}${esc(c.recomendacion)}</p><p class="f-ref">${esc(c.ref)}</p>
     ${ui.view === 'preauditoria' ? `<div class="f-acc"><select data-acc="${key}" data-f="estado" aria-label="Estado de la acción">${['Pendiente', 'En curso', 'Hecha'].map((x) => opt(x, x, a.estado)).join('')}</select><input type="text" data-acc="${key}" data-f="responsable" value="${esc(a.responsable)}" placeholder="Responsable" aria-label="Responsable de la acción"><input type="date" data-acc="${key}" data-f="fecha" value="${esc(a.fecha)}" aria-label="Fecha límite"></div>` : ''}</article>`;
 }
 const CHECKLIST = [
   ['BIA', 'Funciones críticas identificadas y clasificadas', ['BIA-04'], 'ISO 22301 § 8.2.2'],
-  ['BIA', 'RTO, RPO y MTPD definidos para cada función crítica, con RTO menor que MTPD', ['BIA-01', 'BIA-02', 'BIA-03'], 'ISO 22301 § 8.2.3 · ENS op.cont.1'],
+  ['BIA', 'RTO, RPO y MTPD definidos para cada función crítica, con RTO menor que MTPD', ['BIA-01', 'BIA-02', 'BIA-03'], 'ISO 22301 § 8.2.2 · ENS op.cont.1'],
   ['BIA', 'Responsable de negocio en cada función', ['BIA-05'], 'ISO 22301 § 5.3'],
-  ['BIA', 'Dependencias mapeadas y coherentes con los RTO', ['DEP-01', 'DEP-02'], 'ISO 22301 § 8.2.2 c'],
+  ['BIA', 'Dependencias mapeadas y coherentes con los RTO', ['DEP-01', 'DEP-02', 'DEP-05'], 'ISO 22301 § 8.2.2'],
   ['BIA', 'Proveedores con plazo compatible y continuidad verificada', ['DEP-03', 'DEP-04'], 'ISO/IEC 27001 A.5.22'],
   ['BIA', 'Revisión periódica programada y aprobación de la dirección', ['REV-01', 'REV-02'], 'ISO 22301 § 9.1 · § 5'],
   ['BCP', 'Equipo de crisis con suplentes', ['BCP-01'], 'ISO 22301 § 8.4.2'],
   ['BCP', 'Criterio de activación objetivo y anterior al RTO', ['BCP-02'], 'ISO 22301 § 8.4.2'],
   ['BCP', 'Canal de comunicación independiente de los sistemas', ['BCP-03'], 'ISO 22301 § 8.4.3'],
-  ['BCP', 'Medios alternativos a tiempo (categoría ALTA)', ['BCP-04', 'BCP-05'], 'ENS op.cont.4'],
+  ['BCP', 'Medios alternativos a tiempo (disponibilidad ALTA)', ['BCP-04', 'BCP-05'], 'ENS op.cont.4'],
   ['DRP', 'Estrategia de recuperación que alcanza el RTO', ['DRP-01', 'DRP-02'], 'ISO 22301 § 8.3'],
   ['DRP', 'Procedimiento paso a paso con criterio de éxito', ['DRP-03'], 'ISO 22301 § 8.4.4'],
   ['DRP', 'Copias que cumplen el RPO, con restauración probada', ['BCK-01', 'BCK-02'], 'ISO/IEC 27001 A.8.13'],
@@ -415,7 +417,7 @@ function vPreauditoria() {
   } else if (ui.preTab === 'checklist') {
     const grupos = [...new Set(CHECKLIST.map((c) => c[0]))];
     body = grupos.map((g) => `<h3 class="cl-h">${g}</h3><ul class="cl-list">${CHECKLIST.filter((c) => c[0] === g).map(([, txt, reglas, ref]) => { const n = calc.checks.filter((c) => reglas.includes(c.id)); const may = n.some((c) => c.sev === 'NC mayor'); return `<li class="${n.length ? (may ? 'bad' : 'warn') : 'good'}">${n.length ? icon(may ? 'x' : 'alert', 18) : icon('check', 18)}<div><b>${txt}</b><small>${ref}${n.length ? ` · ${plural(n.length, 'incidencia', 'incidencias')}` : ''}</small></div></li>`; }).join('')}</ul>`).join('')
-      + `<h3 class="cl-h">ENS · medidas de continuidad</h3><div class="table-wrap"><table class="tbl"><thead><tr><th>Medida</th><th>Nombre</th><th class="c">Exigida en ${esc(state.meta.categoria)}</th><th>Estado</th></tr></thead><tbody>${calc.ens.map((e) => `<tr><td><code>${e.code}</code></td><td>${e.nombre}</td><td class="c">${e.aplica ? 'Sí' : 'No'}</td><td><span class="badge ${!e.aplica ? 'neutral' : e.ncMayor ? 'crit' : e.ncMenor ? 'warn' : 'ok'}">${e.estado}</span></td></tr>`).join('')}</tbody></table></div>`;
+      + `<h3 class="cl-h">ENS · medidas de continuidad</h3><div class="table-wrap"><table class="tbl"><thead><tr><th>Medida</th><th>Nombre</th><th class="c">Exigida en ${esc(E.nivelD(state))}</th><th>Estado</th></tr></thead><tbody>${calc.ens.map((e) => `<tr><td><code>${e.code}</code></td><td>${e.nombre}</td><td class="c">${e.aplica ? 'Sí' : 'No'}</td><td><span class="badge ${!e.aplica ? 'neutral' : e.ncMayor ? 'crit' : e.ncMenor ? 'warn' : 'ok'}">${e.estado}</span></td></tr>`).join('')}</tbody></table></div>`;
   } else {
     const rv = state.revision;
     body = `<div class="form-grid g4">${fld('Versión', inTxt('revision.version', rv.version))}${fld('Fecha', `<input type="date" data-set="revision.fecha" value="${esc(rv.fecha)}">`)}${fld('Próxima revisión', `<input type="date" data-set="revision.proxima" value="${esc(rv.proxima)}" class="${rv.proxima && rv.proxima < today() ? 'late' : ''}">`)}${fld('Aprobado por', inTxt('revision.aprobadoPor', rv.aprobadoPor, 'placeholder="Comité de dirección (acta)"'))}
@@ -438,7 +440,7 @@ function vExportar() {
     ${card('shieldCheck', 'Informe de preauditoría', 'Incidencias por severidad con referencia normativa, recomendación y estado de la acción.', 'export-informe', 'Markdown')}
     ${card('listChecks', 'Plan de acción', 'Una fila por incidencia con estado, responsable y fecha límite.', 'export-acciones', 'CSV')}
     ${card('download', 'Proyecto', 'El proyecto completo para guardarlo o abrirlo en otro equipo con KAIROS.', 'export-json', 'JSON')}
-    ${card('upload', 'Importar un proyecto', 'Abre un proyecto exportado desde KAIROS. Se valida antes de usarse.', 'import-json', 'JSON')}
+    ${zonaSoltar('import-json', 'Importar un proyecto o una copia', 'Suelta aquí el JSON. Se valida y, si ya lo tienes, se compara antes de guardar nada.')}
   </div>
   ${ecosistema(card)}`;
 }

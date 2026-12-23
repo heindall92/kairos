@@ -27,6 +27,20 @@
   ];
   const NIVELES = ['Ninguno', 'Bajo', 'Medio', 'Alto', 'Crítico'];
   const CATEGORIAS = ['BÁSICA', 'MEDIA', 'ALTA'];
+  const NIVELES_D = ['BAJO', 'MEDIO', 'ALTO'];
+  /* Las medidas op.cont y mp.info.6 del ENS se exigen según el nivel de la dimensión de disponibilidad (RD 311/2022,
+   * anexo II), no según la categoría. Si el proyecto no lo indica, se toma el máximo que permite su categoría. */
+  function nivelD(st) {
+    const m = (st && st.meta) || {};
+    // La categoría es el máximo de las cinco dimensiones: la disponibilidad no puede superarla
+    const tope = { 'BÁSICA': 'BAJO', ALTA: 'ALTO' }[m.categoria] || 'MEDIO';
+    return NIVELES_D.includes(m.disponibilidad) && NIVELES_D.indexOf(m.disponibilidad) < NIVELES_D.indexOf(tope) ? m.disponibilidad : tope;
+  }
+  const EXIGE_ENS = { 'op.cont.1': ['MEDIO', 'ALTO'], 'op.cont.2': ['ALTO'], 'op.cont.3': ['ALTO'], 'op.cont.4': ['ALTO'],
+    'mp.info.6 R1': ['MEDIO', 'ALTO'], 'mp.info.6 R2': ['ALTO'] };
+  const exigeEns = (code, nivel) => !EXIGE_ENS[code] || EXIGE_ENS[code].includes(nivel);
+  /* La referencia de cada incidencia solo cita la medida del ENS si el nivel del sistema la exige */
+  const refAplicable = (ref, nivel) => ref.split(' · ').filter((x) => { const m = x.match(/op\.cont\.\d|mp\.info\.6 R\d/); return !m || exigeEns(m[0], nivel); }).join(' · ').replace(/^(op|mp)\./, 'ENS $1.').replace(/ · (?=(?:op|mp)\.)/g, (m, i, t) => (t.slice(0, i).includes('ENS ') ? m : ' · ENS '));
   /* Estrategias de recuperación (ISO 22301 § 8.3) y tiempo de recuperación típico en horas */
   const ESTRATEGIAS = {
     hot: { label: 'Hot standby', rto: 0.25, desc: 'Réplica síncrona y conmutación automática' },
@@ -42,7 +56,7 @@
     simulacro: { label: 'Simulacro técnico', periodo: 90 },
     failover: { label: 'Conmutación real', periodo: 365 }
   };
-  const RESULTADOS = ['OK', 'Parcial', 'Fallido', 'Cancelado'];
+  const RESULTADOS = ['OK', 'Parcial', 'Fallido', 'Planificada', 'Cancelado'];
   const SEV = ['NC mayor', 'NC menor', 'Observación'];
 
   const num = (v, d = null) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? d : Number(v));
@@ -55,6 +69,7 @@
     if (h >= 48 && h % 24 === 0) return `${h / 24} días`;
     return `${r2(h)} h`.replace('.', ',');
   };
+  const sumaDias = (iso, n) => { const t = new Date(iso + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
   const diasEntre = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 
   /* ---------- Impacto ---------- */
@@ -102,6 +117,38 @@
     return { fin, inicio, orden, ciclos };
   }
 
+  /* RTO alcanzable de cada función (memoizado; los ciclos entre funciones se detectan). Además del instante y de lo que
+   * marca el ritmo, devuelve lo que impide afirmar que llega a tiempo: no tener dependencias identificadas, depender de
+   * un proveedor sin plazo o de elementos en círculo. «t» es entonces solo un mínimo. */
+  function alcanzables({ funciones, activos, proveedores }, rec) {
+    const fById = new Map(funciones.map((f) => [f.id, f])); const aById = new Map(activos.map((a) => [a.id, a])); const pById = new Map(proveedores.map((p) => [p.id, p]));
+    const enCiclo = new Set(rec.ciclos.flat()); const tocaCiclo = new Map();
+    const activoEnCiclo = (id, visto = new Set()) => {
+      if (tocaCiclo.has(id)) return tocaCiclo.get(id);
+      if (enCiclo.has(id)) return true;
+      if (!enCiclo.size || visto.has(id) || !aById.has(id)) return false;
+      visto.add(id); const r = (aById.get(id).dependeDe || []).some((d) => activoEnCiclo(d, visto)); tocaCiclo.set(id, r); return r;
+    };
+    const alc = new Map(); const fEstado = new Map(); const ciclosF = [];
+    const alcanzable = (id, pila = []) => {
+      if (fEstado.get(id) === 2) return alc.get(id);
+      if (fEstado.get(id) === 1) { ciclosF.push([...pila.slice(pila.indexOf(id)), id]); return { t: 0, causa: null, duda: { tipo: 'ciclo', id } }; }
+      const f = fById.get(id); if (!f) return { t: 0, causa: null, duda: null };
+      fEstado.set(id, 1); pila.push(id);
+      const dep = f.dependencias || {}; let n = 0;
+      let best = { t: 0, causa: null }; let duda = null;
+      const subir = (t, causa) => { if (t > best.t) best = { t, causa }; };
+      for (const aId of dep.activos || []) if (aById.has(aId)) { n++; subir(rec.fin.get(aId), { tipo: 'activo', id: aId }); if (activoEnCiclo(aId)) duda = duda || { tipo: 'ciclo', id: aId }; }
+      for (const pId of dep.proveedores || []) { const p = pById.get(pId); if (!p) continue; n++; const sla = num(p.slaHoras); if (sla !== null) subir(sla, { tipo: 'proveedor', id: pId }); else duda = duda || { tipo: 'proveedor', id: pId }; }
+      for (const fId of dep.funciones || []) if (fById.has(fId) && fId !== id) { n++; const r = alcanzable(fId, pila); subir(r.t, { tipo: 'funcion', id: fId }); if (r.duda) duda = duda || (r.duda.tipo === 'ciclo' ? r.duda : { tipo: 'funcion', id: fId }); }
+      if (!n) duda = { tipo: 'sin-dependencias', id };
+      pila.pop(); fEstado.set(id, 2); const out = { ...best, duda }; alc.set(id, out);
+      return out;
+    };
+    for (const f of funciones) alcanzable(f.id);
+    return { alcanzable, ciclosF };
+  }
+
   /* ---------- Cálculo principal ---------- */
   function calcular(st, opts = {}) {
     const hoy = opts.hoy || new Date().toISOString().slice(0, 10);
@@ -117,22 +164,7 @@
       while (pila.length) { const id = pila.pop(); if (out.has(id) || !aById.has(id)) continue; out.add(id); pila.push(...(aById.get(id).dependeDe || [])); }
       return out;
     };
-    // RTO alcanzable de cada función (memoizado; los ciclos entre funciones se detectan)
-    const alc = new Map(); const fEstado = new Map(); const ciclosF = [];
-    const alcanzable = (id, pila = []) => {
-      if (fEstado.get(id) === 2) return alc.get(id);
-      if (fEstado.get(id) === 1) { ciclosF.push([...pila.slice(pila.indexOf(id)), id]); return { t: 0, causa: null }; }
-      const f = fById.get(id); if (!f) return { t: 0, causa: null };
-      fEstado.set(id, 1); pila.push(id);
-      const dep = f.dependencias || {};
-      let best = { t: 0, causa: null };
-      const subir = (t, causa) => { if (t > best.t) best = { t, causa }; };
-      for (const aId of dep.activos || []) if (aById.has(aId)) subir(rec.fin.get(aId), { tipo: 'activo', id: aId });
-      for (const pId of dep.proveedores || []) { const p = pById.get(pId); const sla = p ? num(p.slaHoras) : null; if (sla !== null) subir(sla, { tipo: 'proveedor', id: pId }); }
-      for (const fId of dep.funciones || []) if (fById.has(fId) && fId !== id) subir(alcanzable(fId, pila).t, { tipo: 'funcion', id: fId });
-      pila.pop(); fEstado.set(id, 2); alc.set(id, best);
-      return best;
-    };
+    const { alcanzable, ciclosF } = alcanzables({ funciones, activos, proveedores }, rec);
 
     const fx = funciones.map((f) => {
       const curva = curvaImpacto(f);
@@ -152,9 +184,10 @@
       return {
         id: f.id, nombre: f.nombre, f, curva, criticidad: crit, critica: crit !== 'BAJA',
         mtpdMatriz: mtpdMatriz(curva), rto, rpo, mtpd, costeHora: coste,
-        rtoAlcanzable: a.t, rtoCausa: a.causa, rpoAlcanzable: sinCopia ? Infinity : rpoAlc, rpoCausa: sinCopia || rpoCausa, sinCopia,
+        rtoAlcanzable: a.duda && a.duda.tipo === 'sin-dependencias' ? null : a.t, rtoCausa: a.causa, duda: a.duda, rpoAlcanzable: sinCopia ? Infinity : rpoAlc, rpoCausa: sinCopia || rpoCausa, sinCopia,
         activos: [...act],
-        cumpleRto: rto === null ? null : a.t <= rto + 1e-9,
+        // Fuera de plazo se sabe siempre; «a tiempo» solo se afirma si no queda ninguna duda
+        cumpleRto: rto === null ? null : a.t > rto + 1e-9 ? false : a.duda ? null : true,
         cumpleRpo: rpo === null ? null : sinCopia ? false : rpoAlc === null ? null : rpoAlc <= rpo + 1e-9,
         viable: rto === null || mtpd === null ? null : rto < mtpd,
         exposicion: rto === null ? 0 : Math.max(0, a.t - rto) * coste,
@@ -180,17 +213,21 @@
 
     // Pruebas: la más reciente por activo y por función
     const pruebas = (st.pruebas || []).slice().sort((p, q) => String(q.fecha).localeCompare(String(p.fecha)));
-    const ultimaPrueba = (id) => pruebas.find((p) => p.resultado !== 'Cancelado' && ((p.activos || []).includes(id) || (p.funciones || []).includes(id)));
+    // Una prueba planificada o con fecha futura todavía no es evidencia
+    const hechas = pruebas.filter((p) => p.resultado !== 'Planificada' && (!p.fecha || p.fecha <= hoy));
+    for (const x of ax) x.restauracion = ultimaRestauracion(x.a, hechas);
+    const ultimaPrueba = (id) => hechas.find((p) => p.resultado !== 'Cancelado' && ((p.activos || []).includes(id) || (p.funciones || []).includes(id)));
 
-    const checks = auditar(st, { fx, fxById, ax, aById, pById, rec, ciclosF, hoy, ultimaPrueba, pruebas });
+    const checks = auditar(st, { fx, fxById, ax, aById, pById, rec, ciclosF, hoy, ultimaPrueba, pruebas: hechas });
     const kpi = {
       funciones: fx.length,
       criticas: fx.filter((x) => x.critica).length,
       conObjetivos: fx.filter((x) => x.rto !== null && x.rpo !== null && x.mtpd !== null).length,
       cumplenRto: fx.filter((x) => x.cumpleRto === true).length,
-      evaluables: fx.filter((x) => x.cumpleRto !== null).length,
+      evaluables: fx.filter((x) => x.rto !== null).length, // las que no se pueden confirmar cuentan: no están a tiempo
+      sinCalcular: fx.filter((x) => x.rto !== null && x.cumpleRto === null).length,
       exposicion: fx.reduce((s, x) => s + x.exposicion, 0),
-      peorBrecha: fx.reduce((m, x) => (x.rto !== null ? Math.max(m, x.rtoAlcanzable - x.rto) : m), 0),
+      peorBrecha: fx.reduce((m, x) => (x.rto !== null ? Math.max(m, (x.rtoAlcanzable || 0) - x.rto) : m), 0),
       activos: ax.length,
       pruebas: pruebas.length,
       ncMayor: checks.filter((c) => c.sev === 'NC mayor').length,
@@ -199,32 +236,40 @@
     };
     kpi.preparacion = kpi.evaluables ? kpi.cumplenRto / kpi.evaluables : 0;
     const ens = estadoEns(st, checks);
-    return { hoy, funciones: fx, fxById, activos: ax, ordenRecuperacion: axOrden, ciclos: { activos: rec.ciclos, funciones: ciclosF }, checks, kpi, ens, pruebas };
+    return { hoy, funciones: fx, fxById, activos: ax, ordenRecuperacion: axOrden, ciclos: { activos: rec.ciclos, funciones: ciclosF }, checks, kpi, ens, pruebas: hechas, planificadas: pruebas.filter((p) => p.resultado !== 'Cancelado' && p.fecha && (p.resultado === 'Planificada' || p.fecha > hoy)) };
+  }
+
+  /* Última restauración de un activo: la anotada en su copia o, si es posterior, la de una prueba de restauración */
+  function ultimaRestauracion(a, pruebas) {
+    const b = a.backup || {}; let r = { fecha: b.ultimaRestauracion || '', resultado: b.resultado || 'Pendiente', prueba: null };
+    for (const p of pruebas) if (p.tipo === 'restauracion' && p.resultado !== 'Cancelado' && p.fecha && (p.activos || []).includes(a.id) && p.fecha > r.fecha) r = { fecha: p.fecha, resultado: p.resultado, prueba: p.id };
+    return r;
   }
 
   /* ---------- Preauditoría: reglas ---------- */
   const REGLAS = [
-    ['BIA-01', 'Función crítica sin objetivos de recuperación', 'ISO 22301 § 8.2.3 · ENS op.cont.1'],
-    ['BIA-02', 'RTO igual o superior al MTPD', 'ISO 22301 § 8.2.3'],
-    ['BIA-03', 'MTPD más largo de lo que admite el impacto', 'ISO 22301 § 8.2.3'],
+    ['BIA-01', 'Función crítica sin objetivos de recuperación', 'ISO 22301 § 8.2.2 · ENS op.cont.1'],
+    ['BIA-02', 'RTO igual o superior al MTPD', 'ISO 22301 § 8.2.2'],
+    ['BIA-03', 'MTPD más largo de lo que admite el impacto', 'ISO 22301 § 8.2.2'],
     ['BIA-04', 'Función sin valoración de impacto', 'ISO 22301 § 8.2.2'],
     ['BIA-05', 'Función sin responsable', 'ISO 22301 § 5.3'],
-    ['DEP-01', 'Dependencia que se recupera después de lo que exige la función', 'ISO 22301 § 8.2.2 c'],
-    ['DEP-02', 'Dependencias circulares', 'ISO 22301 § 8.2.2 c'],
+    ['DEP-01', 'Dependencia que se recupera después de lo que exige la función', 'ISO 22301 § 8.2.2'],
+    ['DEP-02', 'Dependencias circulares', 'ISO 22301 § 8.2.2'],
     ['DEP-03', 'Proveedor con un plazo de servicio mayor que el RTO', 'ISO 22301 § 8.3 · ISO/IEC 27001 A.5.22'],
     ['DEP-04', 'Proveedor crítico sin continuidad verificada', 'ISO/IEC 27001 A.5.22 · A.5.23'],
+    ['DEP-05', 'Función sin dependencias identificadas', 'ISO 22301 § 8.2.2'],
     ['DRP-01', 'RTO no alcanzable con la estrategia actual', 'ISO 22301 § 8.3 · ENS op.cont.2'],
     ['DRP-02', 'Activo de una función crítica sin estrategia de recuperación', 'ISO 22301 § 8.3 · ENS op.cont.2'],
     ['DRP-03', 'Activo sin procedimiento de recuperación documentado', 'ISO 22301 § 8.4.4'],
     ['BCK-01', 'RPO no alcanzable con la frecuencia de copia', 'ISO/IEC 27001 A.8.13 · ENS mp.info.6'],
-    ['BCK-02', 'Sin prueba de restauración reciente', 'ISO/IEC 27001 A.8.13 · ENS mp.info.6'],
-    ['BCK-03', 'Copias sin ejemplar fuera de la sede (3-2-1)', 'ISO/IEC 27001 A.8.13'],
+    ['BCK-02', 'Sin prueba de restauración reciente', 'ISO/IEC 27001 A.8.13 · ENS mp.info.6 R1'],
+    ['BCK-03', 'Copias sin ejemplar fuera de la sede (3-2-1)', 'ISO/IEC 27001 A.8.13 · ENS mp.info.6 R2'],
     ['BCK-04', 'Copias sin cifrar', 'ISO/IEC 27001 A.8.13 · A.8.24 · ENS mp.info.6'],
     ['BCK-05', 'Sin copia inmutable o desconectada', 'ISO/IEC 27001 A.8.13 · CCN-STIC 817'],
     ['BCP-01', 'Rol del equipo de crisis sin suplente', 'ISO 22301 § 8.4.2'],
     ['BCP-02', 'Criterio de activación ausente o más lento que el RTO', 'ISO 22301 § 8.4.2'],
     ['BCP-03', 'Sin canal de comunicación independiente de los sistemas', 'ISO 22301 § 8.4.3'],
-    ['BCP-04', 'Categoría ALTA sin medios alternativos', 'ENS op.cont.4 · ISO 22301 § 8.3'],
+    ['BCP-04', 'Disponibilidad ALTA sin medios alternativos', 'ENS op.cont.4 · ISO 22301 § 8.3'],
     ['BCP-05', 'El sitio alternativo tarda más en activarse que el RTO', 'ENS op.cont.4 · ISO 22301 § 8.3'],
     ['TST-01', 'Función crítica sin ninguna prueba', 'ENS op.cont.3 · ISO 22301 § 8.5'],
     ['TST-02', 'Prueba con RTO o RPO medido peor que el objetivo', 'ENS op.cont.3 · ISO 22301 § 8.5'],
@@ -238,8 +283,9 @@
 
   function auditar(st, c) {
     const out = []; const cat = CATEGORIAS.includes(st.meta && st.meta.categoria) ? st.meta.categoria : 'MEDIA';
-    const exigeContinuidad = cat !== 'BÁSICA'; // op.cont.2 y op.cont.3 desde MEDIA
-    const add = (id, sev, ambito, detalle, recomendacion) => out.push({ id, sev, ambito, titulo: REGLA[id].titulo, detalle, recomendacion, ref: REGLA[id].ref });
+    const nivel = nivelD(st);
+    const exigeContinuidad = cat !== 'BÁSICA'; // severidad de los requisitos de ISO 22301: más laxa en sistemas de categoría BÁSICA
+    const add = (id, sev, ambito, detalle, recomendacion) => out.push({ id, sev, ambito, titulo: REGLA[id].titulo, detalle, recomendacion, ref: refAplicable(REGLA[id].ref, nivel) });
     const nf = (id) => (c.fxById.get(id) || { nombre: id }).nombre;
     const na = (id) => (c.aById.get(id) || { nombre: id }).nombre;
 
@@ -252,6 +298,7 @@
       }
       if (x.viable === false) add('BIA-02', 'NC mayor', amb, `RTO ${fmtH(x.rto)} frente a un MTPD de ${fmtH(x.mtpd)}: la función se recupera cuando el daño ya es inaceptable.`, 'Reducir el RTO por debajo del MTPD o revisar el MTPD con la dirección.');
       if (x.mtpd !== null && x.mtpdMatriz !== null && x.mtpd > x.mtpdMatriz) add('BIA-03', 'NC menor', amb, `MTPD declarado ${fmtH(x.mtpd)}; la matriz de impacto alcanza «Crítico» a las ${fmtH(x.mtpdMatriz)}.`, `Bajar el MTPD a ${fmtH(x.mtpdMatriz)} o revisar la valoración del impacto.`);
+      if (x.duda && x.duda.tipo === 'sin-dependencias') add('DEP-05', x.critica ? 'NC menor' : 'Observación', amb, 'No consta de qué activos, funciones o proveedores depende: no se puede calcular cuándo vuelve.', 'Enlazar en su ficha todo lo que necesita para volver a funcionar.');
       if (isBlank(f.responsable)) add('BIA-05', 'Observación', amb, 'La función no tiene responsable de negocio asignado.', 'Asignar un responsable que valide el impacto y los objetivos.');
       if (x.rto !== null) {
         for (const fId of (f.dependencias && f.dependencias.funciones) || []) {
@@ -286,11 +333,11 @@
       const b = a.backup;
       if (b && b.aplica !== false) {
         const lim = x.critico && a.datos === true ? 30 : 90; // datos de funciones críticas: mensual; configuración y resto: trimestral
-        const ult = b.ultimaRestauracion;
+        const rest = x.restauracion; const ult = rest.fecha;
         const sevR = x.critico && a.datos === true ? 'NC mayor' : 'NC menor';
         if (!ult) add('BCK-02', sevR, amb, 'No consta ninguna prueba de restauración.', `Restaurar una muestra y registrar fecha, responsable y resultado (al menos cada ${lim} días).`);
         else { const d = diasEntre(ult, c.hoy); if (d > lim) add('BCK-02', sevR, amb, `Última restauración el ${ult}, hace ${d} días (límite: ${lim}).`, 'Repetir la prueba de restauración y registrar el resultado.'); }
-        if (b.resultado === 'Fallido') add('BCK-02', 'NC mayor', amb, 'La última prueba de restauración falló.', 'Corregir la causa y repetir la prueba.');
+        if (rest.resultado === 'Fallido') add('BCK-02', 'NC mayor', amb, 'La última prueba de restauración falló.', 'Corregir la causa y repetir la prueba.');
         if (!b.offsite) add('BCK-03', x.critico ? 'NC menor' : 'Observación', amb, 'No hay copia fuera de la sede principal.', 'Aplicar la regla 3-2-1: tres copias, dos soportes, una fuera de la sede.');
         if (!b.cifrado) add('BCK-04', 'NC menor', amb, 'Las copias no están cifradas.', 'Cifrar las copias en tránsito y en reposo y custodiar las claves aparte.');
         if (x.critico && a.datos === true && !b.inmutable) add('BCK-05', 'Observación', amb, 'Ninguna copia inmutable o desconectada: un ransomware podría cifrar también las copias.', 'Mantener al menos una copia inmutable o fuera de línea.');
@@ -316,7 +363,7 @@
     if (isBlank(com.secundario)) add('BCP-03', exigeContinuidad ? 'NC menor' : 'Observación', 'Comunicación', 'No hay canal secundario que funcione con los sistemas caídos.', 'Definir un canal alternativo (telefonía móvil, mensajería externa, lista de contactos impresa).');
     const site = bcp.sitio || {};
     const hayCritica = c.fx.some((x) => x.critica);
-    if (cat === 'ALTA' && hayCritica && (!site.tipo || site.tipo === 'ninguno')) add('BCP-04', 'NC mayor', 'Sitio alternativo', 'Sistema de categoría ALTA sin sitio alternativo ni medios alternativos documentados.', 'Disponer de un sitio de recuperación o de medios manuales probados para los servicios esenciales.');
+    if (nivel === 'ALTO' && hayCritica && (!site.tipo || site.tipo === 'ninguno')) add('BCP-04', 'NC mayor', 'Sitio alternativo', 'Sistema de nivel ALTO de disponibilidad sin sitio alternativo ni medios alternativos documentados.', 'Disponer de un sitio de recuperación o de medios manuales probados para los servicios esenciales.');
     const rtoSitio = num(site.rtoActivacion);
     if (site.tipo && site.tipo !== 'ninguno' && rtoSitio !== null && Number.isFinite(minRtoCrit) && rtoSitio > minRtoCrit) add('BCP-05', 'NC mayor', 'Sitio alternativo', `Activar el sitio alternativo lleva ${fmtH(rtoSitio)}; la función crítica más exigente necesita ${fmtH(minRtoCrit)}.`, 'Mejorar la preparación del sitio alternativo o revisar qué funciones dependen de él.');
 
@@ -345,18 +392,200 @@
     return out.sort((p, q) => peso[p.sev] - peso[q.sev] || p.id.localeCompare(q.id));
   }
 
-  /* Estado de las medidas de continuidad del ENS (RD 311/2022, Anexo II) según la categoría */
+  /* Estado de las medidas de continuidad del ENS (RD 311/2022, Anexo II) según el nivel de disponibilidad */
   function estadoEns(st, checks) {
-    const cat = CATEGORIAS.includes(st.meta && st.meta.categoria) ? st.meta.categoria : 'MEDIA';
+    const nivel = nivelD(st);
     const reglas = { 'op.cont.1': ['BIA-', 'DEP-', 'REV-'], 'op.cont.2': ['DRP-', 'BCP-01', 'BCP-02', 'BCP-03', 'BCK-'], 'op.cont.3': ['TST-'], 'op.cont.4': ['BCP-04', 'BCP-05'] };
     const nombres = { 'op.cont.1': 'Análisis de impacto', 'op.cont.2': 'Plan de continuidad', 'op.cont.3': 'Pruebas periódicas', 'op.cont.4': 'Medios alternativos' };
-    const exig = { 'op.cont.1': ['BÁSICA', 'MEDIA', 'ALTA'], 'op.cont.2': ['MEDIA', 'ALTA'], 'op.cont.3': ['MEDIA', 'ALTA'], 'op.cont.4': ['ALTA'] };
     return Object.keys(nombres).map((code) => {
       const own = checks.filter((ch) => reglas[code].some((p) => ch.id.startsWith(p)));
-      const aplica = exig[code].includes(cat);
+      const aplica = exigeEns(code, nivel);
       const may = own.filter((x) => x.sev === 'NC mayor').length; const men = own.filter((x) => x.sev === 'NC menor').length;
       return { code, nombre: nombres[code], aplica, ncMayor: may, ncMenor: men, estado: !aplica ? 'No exigida' : may ? 'No conforme' : men ? 'Con incidencias' : 'Conforme' };
     });
+  }
+
+  /* ---------- Simulador: qué pasa si cae algo ----------
+   * A diferencia del cálculo principal (cae todo a la vez), aquí solo se recupera lo afectado; lo demás sigue en pie.
+   * Cada tipo de incidente invalida unos medios de recuperación u otros. «fin: null» es que con lo declarado no hay
+   * forma demostrable de recuperar el activo, y «motivo» dice por qué. */
+  const ESCENARIOS = {
+    total: { label: 'Caída total', desc: 'Todos los activos y proveedores fallan a la vez. Es el supuesto del panel.' },
+    ransomware: { label: 'Ransomware', desc: 'El cifrado llega también a las réplicas: solo sirven las copias inmutables o desconectadas.' },
+    sede: { label: 'Pérdida de la sede', desc: 'Incendio, inundación o corte prolongado: solo sirve lo que está fuera de la sede.' },
+    activos: { label: 'Fallo de un activo', desc: 'Caen los activos que elijas; se ve hasta dónde llega el efecto.' },
+    proveedor: { label: 'Caída de un proveedor', desc: 'Un tercero deja de prestar servicio hasta el plazo que tiene comprometido.' }
+  };
+  function seleccionEscenario(st, tipo) {
+    const act = st.activos || []; const prov = st.proveedores || [];
+    if (tipo === 'total') return { activos: act.map((a) => a.id), proveedores: prov.map((p) => p.id) };
+    if (tipo === 'ransomware') return { activos: act.filter((a) => a.tipo !== 'Red' && a.tipo !== 'Nube').map((a) => a.id), proveedores: [] };
+    if (tipo === 'sede') return { activos: act.filter((a) => a.tipo !== 'Nube' && a.estrategia !== 'cloud').map((a) => a.id), proveedores: [] };
+    if (tipo === 'proveedor') return { activos: [], proveedores: prov.slice(0, 1).map((p) => p.id) };
+    return { activos: act.slice(0, 1).map((a) => a.id), proveedores: [] };
+  }
+  function escenario(st, op = {}) {
+    const tipo = ESCENARIOS[op.tipo] ? op.tipo : 'total';
+    const activos = st.activos || []; const funciones = st.funciones || []; const proveedores = st.proveedores || [];
+    const def = seleccionEscenario(st, tipo); const caenA = new Set(op.activos || def.activos); const caenP = new Set(op.proveedores || def.proveedores);
+    const aById = new Map(activos.map((a) => [a.id, a])); const pById = new Map(proveedores.map((p) => [p.id, p])); const fById = new Map(funciones.map((f) => [f.id, f]));
+    const bcp = st.bcp || {}; const site = bcp.sitio || {}; const umbral = num(bcp.activacion && bcp.activacion.umbralHoras);
+    const espera = op.activacion ? umbral || 0 : 0;
+    const sinCopiaDe = (a) => !a.backup || a.backup.aplica === false || num(a.backup.frecuenciaHoras) === null;
+
+    /* Tiempo propio de un activo afectado y desde cuándo puede empezar */
+    const propio = (a) => {
+      const t = tiempoActivo(a); const auto = a.estrategia === 'hot'; const desde = auto ? 0 : espera;
+      if (tipo === 'ransomware') {
+        if (a.datos === true && sinCopiaDe(a)) return { motivo: 'sin-copia' };
+        if (a.datos === true && a.backup.inmutable !== true) return { motivo: 'copia-cifrable' };
+        const replica = a.estrategia === 'hot' || a.estrategia === 'warm';
+        return { t: replica ? Math.max(t, ESTRATEGIAS.cold.rto) : t, desde: espera, nota: replica ? 'replica' : null };
+      }
+      if (tipo === 'sede' && (a.estrategia === 'cold' || a.estrategia === 'ninguna' || !a.estrategia)) {
+        if (a.datos === true && sinCopiaDe(a)) return { motivo: 'sin-copia' };
+        if (a.datos === true && a.backup.offsite !== true) return { motivo: 'copia-en-sede' };
+        if (!site.tipo || site.tipo === 'ninguno') return { motivo: 'sin-sitio' };
+        const s = num(site.rtoActivacion); if (s === null) return { motivo: 'sitio-sin-plazo' };
+        return { t, desde: espera + s, nota: 'sitio' };
+      }
+      return { t, desde };
+    };
+    const res = new Map(); const enCurso = new Set();
+    const activo = (id) => {
+      if (res.has(id)) return res.get(id);
+      if (enCurso.has(id)) return { fin: null, motivo: 'ciclo', origen: id };
+      enCurso.add(id);
+      const a = aById.get(id); const cae = caenA.has(id); let ini = 0; let bloqueo = null; let arrastra = false; let origen = id;
+      for (const d of a.dependeDe || []) {
+        if (!aById.has(d)) continue; const r = activo(d);
+        if (r.fin === null) { bloqueo = bloqueo || r; continue; }
+        if (r.fin > 0) arrastra = true;
+        if (r.fin > ini) { ini = r.fin; if (!cae) origen = r.origen; }
+      }
+      let out = { id, afectado: cae, arrastrado: !cae && (arrastra || !!bloqueo), inicio: ini, fin: ini, motivo: null, origen, nota: null };
+      if (cae) {
+        const p = propio(a);
+        if (p.motivo) out = { ...out, fin: null, motivo: p.motivo, origen: id };
+        else { const i = Math.max(ini, p.desde || 0); out = { ...out, inicio: i, fin: i + p.t, nota: p.nota || null }; }
+      }
+      if (bloqueo && out.motivo === null) out = { ...out, fin: null, motivo: bloqueo.motivo, origen: bloqueo.origen };
+      enCurso.delete(id); res.set(id, out); return out;
+    };
+    activos.forEach((a) => activo(a.id));
+
+    const rf = new Map(); const fCurso = new Set();
+    const funcion = (id) => {
+      if (rf.has(id)) return rf.get(id);
+      if (fCurso.has(id)) return { t: null, motivo: 'ciclo', causa: { tipo: 'funcion', id } };
+      fCurso.add(id); const dep = fById.get(id).dependencias || {}; let out = { t: 0, motivo: null, causa: null };
+      const ver = (t, motivo, causa) => { if (out.t === null) return; if (t === null) out = { t: null, motivo, causa }; else if (t > out.t) out = { t, motivo: null, causa }; };
+      for (const a of dep.activos || []) if (res.has(a)) { const r = res.get(a); ver(r.fin, r.motivo, { tipo: 'activo', id: r.fin === null ? r.origen : a }); }
+      for (const p of dep.proveedores || []) if (caenP.has(p) && pById.has(p)) ver(num(pById.get(p).slaHoras), 'proveedor-sin-plazo', { tipo: 'proveedor', id: p });
+      for (const f of dep.funciones || []) if (fById.has(f) && f !== id) { const r = funcion(f); ver(r.t, r.motivo, r.t === null ? r.causa : { tipo: 'funcion', id: f }); }
+      fCurso.delete(id); rf.set(id, out); return out;
+    };
+    /* Datos perdidos: los de los activos afectados que se restauran desde copia */
+    const cierre = (ids, out = new Set()) => { for (const id of ids) if (aById.has(id) && !out.has(id)) { out.add(id); cierre(aById.get(id).dependeDe || [], out); } return out; };
+    const fx = funciones.map((f) => {
+      const r = funcion(f.id); const rto = num(f.rto); const rpo = num(f.rpo); const mtpd = num(f.mtpd); const coste = num(f.costeHora, 0);
+      const datos = [...cierre((f.dependencias && f.dependencias.activos) || [])].filter((id) => caenA.has(id) && aById.get(id).datos === true);
+      const perdida = datos.length ? (datos.some((id) => sinCopiaDe(aById.get(id))) ? null : Math.max(...datos.map((id) => num(aById.get(id).backup.frecuenciaHoras)))) : 0;
+      const n = f.dependencias ? ['activos', 'funciones', 'proveedores'].reduce((s, k) => s + (f.dependencias[k] || []).length, 0) : 0;
+      return { id: f.id, nombre: f.nombre, rto, rpo, mtpd, vuelve: r.t, motivo: r.motivo, causa: r.causa, sinDatos: n === 0,
+        afectada: r.t === null || r.t > 0 || r.causa !== null, aTiempo: rto === null || n === 0 ? null : r.t !== null && r.t <= rto + 1e-9,
+        superaMtpd: mtpd === null ? null : r.t === null || r.t > mtpd, perdida, cumpleRpo: rpo === null ? null : perdida !== null && perdida <= rpo + 1e-9,
+        coste: r.t === null ? null : r.t * coste, costeHora: coste };
+    });
+    const af = fx.filter((x) => x.afectada);
+    return { tipo, seleccion: { activos: activos.map((a) => a.id).filter((id) => caenA.has(id)), proveedores: proveedores.map((p) => p.id).filter((id) => caenP.has(id)) }, espera, umbralDefinido: umbral !== null,
+      activos: activos.map((a) => ({ ...res.get(a.id), nombre: a.nombre })), funciones: fx,
+      kpi: { afectadas: af.length, enPie: fx.length - af.length, aTiempo: af.filter((x) => x.aTiempo === true).length, tarde: af.filter((x) => x.aTiempo === false && x.vuelve !== null).length, sinVuelta: af.filter((x) => x.vuelve === null).length, superanMtpd: af.filter((x) => x.superaMtpd).length,
+        coste: af.reduce((s, x) => s + (x.coste || 0), 0), costeAbierto: af.some((x) => x.coste === null && x.costeHora > 0) } };
+  }
+
+  /* ---------- Mejoras: qué cambiar para llegar a tiempo ----------
+   * Un cambio pone a un activo una estrategia más rápida con su tiempo típico. El plan mínimo parte de cambiarlo todo y
+   * quita o rebaja cambios mientras no se pierda ninguna función: lo que queda es irreducible (ninguno sobra). */
+  function conCambios(st, cambios) {
+    return { ...st, activos: (st.activos || []).map((a) => (cambios[a.id] && ESTRATEGIAS[cambios[a.id]] ? { ...a, estrategia: cambios[a.id], tiempoRecuperacion: null } : a)) };
+  }
+  function valorar(st) {
+    const { alcanzable } = alcanzables({ funciones: st.funciones || [], activos: st.activos || [], proveedores: st.proveedores || [] }, recuperacionActivos(st.activos || []));
+    const tarde = []; const inciertas = []; let exposicion = 0; const t = {};
+    for (const f of st.funciones || []) { const rto = num(f.rto); const r = alcanzable(f.id); t[f.id] = r.t; if (rto === null) continue; if (r.t > rto + 1e-9) { tarde.push(f.id); exposicion += (r.t - rto) * num(f.costeHora, 0); } else if (r.duda) inciertas.push(f.id); }
+    return { tarde, inciertas, exposicion, t };
+  }
+  function mejoras(st) {
+    const base = valorar(st); const activos = st.activos || []; const aById = new Map(activos.map((a) => [a.id, a])); const fById = new Map((st.funciones || []).map((f) => [f.id, f]));
+    // Solo interesan los activos que sostienen, directa o indirectamente, a una función que llega tarde
+    const rel = new Set(); const vf = new Set();
+    const deA = (id) => { if (aById.has(id) && !rel.has(id)) { rel.add(id); (aById.get(id).dependeDe || []).forEach(deA); } };
+    const deF = (id) => { if (!fById.has(id) || vf.has(id)) return; vf.add(id); const d = fById.get(id).dependencias || {}; (d.activos || []).forEach(deA); (d.funciones || []).forEach(deF); };
+    base.tarde.forEach(deF);
+    const opciones = (a) => ['warm', 'hot'].filter((k) => ESTRATEGIAS[k].rto < tiempoActivo(a) - 1e-9);
+    const cand = activos.filter((a) => rel.has(a.id) && opciones(a).length);
+    // Vale si no llega tarde ninguna otra y las que no tienen arreglo con activos quedan igual de cerca que cambiándolo todo
+    const igual = (v, obj) => v.tarde.length === obj.tarde.length && v.tarde.every((x) => obj.tarde.includes(x) && v.t[x] <= obj.t[x] + 1e-9);
+
+    const cambios = Object.fromEntries(cand.map((a) => [a.id, 'hot'])); const tope = valorar(conCambios(st, cambios));
+    // Primero se intenta dejar como está lo que menos tarda: es lo que menos aporta
+    for (const a of [...cand].sort((p, q) => tiempoActivo(p) - tiempoActivo(q) || p.id.localeCompare(q.id))) {
+      const sin = { ...cambios }; delete sin[a.id];
+      if (igual(valorar(conCambios(st, sin)), tope)) { delete cambios[a.id]; continue; }
+      if (opciones(a).includes('warm') && igual(valorar(conCambios(st, { ...cambios, [a.id]: 'warm' })), tope)) cambios[a.id] = 'warm';
+    }
+    const plan = valorar(conCambios(st, cambios));
+    const sueltas = [];
+    for (const a of cand) for (const k of opciones(a)) {
+      const v = valorar(conCambios(st, { [a.id]: k })); const rescata = base.tarde.filter((f) => !v.tarde.includes(f));
+      if (base.exposicion - v.exposicion > 0.5 || rescata.length) sueltas.push({ id: a.id, estrategia: k, ahorro: base.exposicion - v.exposicion, rescata });
+    }
+    sueltas.sort((p, q) => q.rescata.length - p.rescata.length || q.ahorro - p.ahorro || (p.estrategia === 'warm' ? -1 : 1));
+    // Si la opción lenta de un activo consigue lo mismo que la rápida, la rápida sobra
+    const utiles = sueltas.filter((x) => x.estrategia === 'warm' || !sueltas.some((y) => y.id === x.id && y.estrategia === 'warm' && y.ahorro >= x.ahorro - 0.5 && y.rescata.length >= x.rescata.length));
+    return { base, cambios, plan, sinArreglo: tope.tarde, sueltas: utiles.slice(0, 8), candidatos: cand.map((a) => a.id) };
+  }
+
+  /* ---------- Agenda: lo que vence y cuándo ---------- */
+  function agenda(st, c) {
+    const hoy = c.hoy; const out = []; const plan = (st && st.agenda) || {};
+    // «base» identifica el ciclo: al registrar la prueba cambia, y la fecha planificada para el anterior deja de valer
+    const add = (key, tipo, ref, nombre, limite, base, extra = {}) => {
+      const p = plan[key]; const planificada = p && p.base === base ? p.fecha : '';
+      out.push({ key, tipo, ref, nombre, limite, base, planificada, fecha: planificada || limite, vencida: limite < hoy || base === 'nunca', nunca: base === 'nunca', ...extra });
+    };
+    for (const x of c.activos) {
+      const b = x.a.backup; if (!b || b.aplica === false) continue;
+      const dias = x.critico && x.a.datos === true ? 30 : 90; const u = x.restauracion.fecha;
+      add(`rest:${x.id}`, 'restauracion', x.id, x.nombre, u ? sumaDias(u, dias) : hoy, u || 'nunca', { dias });
+    }
+    for (const x of c.funciones.filter((f) => f.critica)) {
+      const u = c.pruebas.find((p) => p.resultado !== 'Cancelado' && p.fecha && (p.funciones || []).includes(x.id));
+      add(`ejer:${x.id}`, 'ejercicio', x.id, x.nombre, u ? sumaDias(u.fecha, 365) : hoy, u ? u.fecha : 'nunca', { dias: 365 });
+    }
+    const rv = (st.revision && st.revision.proxima) || '';
+    add('rev', 'revision', '', '', rv || hoy, rv || 'nunca');
+    for (const p of c.planificadas) out.push({ key: `prueba:${p.id}`, tipo: 'prueba', ref: p.id, nombre: (TIPOS_PRUEBA[p.tipo] || {}).label || p.tipo, limite: p.fecha, base: p.fecha, planificada: p.fecha, fecha: p.fecha, vencida: p.fecha < hoy, nunca: false, fija: true });
+    const vistas = new Set();
+    for (const ch of c.checks) {
+      const k = `${ch.id}|${ch.ambito}`.slice(0, 200); const a = st.acciones && st.acciones[k];
+      if (!a || !a.fecha || a.estado === 'Hecha' || vistas.has(k)) continue; vistas.add(k);
+      out.push({ key: `acc:${k}`, tipo: 'accion', ref: ch.id, nombre: ch.titulo, ambito: ch.ambito, responsable: a.responsable || '', limite: a.fecha, base: a.fecha, planificada: a.fecha, fecha: a.fecha, vencida: a.fecha < hoy, nunca: false, fija: true });
+    }
+    return out.sort((p, q) => p.fecha.localeCompare(q.fecha) || p.key.localeCompare(q.key));
+  }
+  /* Calendario iCalendar (RFC 5545): días completos, aviso una semana antes, líneas de 75 octetos como máximo */
+  function aIcs(eventos, { dominio = 'kairos', ahora = new Date(), aviso = '', nombre = 'KAIROS' } = {}) {
+    const e = (t) => String(t ?? '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+    const oct = (ch) => { const n = ch.codePointAt(0); return n < 0x80 ? 1 : n < 0x800 ? 2 : n < 0x10000 ? 3 : 4; };
+    const pliega = (l) => { let out = ''; let n = 0; for (const ch of l) { const k = oct(ch); if (n + k > 75) { out += '\r\n '; n = 1; } out += ch; n += k; } return out; };
+    const d = (iso) => iso.replace(/-/g, ''); const sello = ahora.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const uid = (k) => { let h = 5381; let g = 52711; for (let i = 0; i < k.length; i++) { h = ((h * 33) ^ k.charCodeAt(i)) >>> 0; g = ((g * 31) + k.charCodeAt(i)) >>> 0; } return h.toString(16).padStart(8, '0') + g.toString(16).padStart(8, '0'); };
+    const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//KAIROS//Agenda de continuidad//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${e(nombre)}`];
+    for (const x of eventos) L.push('BEGIN:VEVENT', `UID:${uid(dominio + '|' + x.key)}@kairos`, `DTSTAMP:${sello}`, `DTSTART;VALUE=DATE:${d(x.fecha)}`, `DTEND;VALUE=DATE:${d(sumaDias(x.fecha, 1))}`, `SUMMARY:${e(x.titulo)}`, ...(x.detalle ? [`DESCRIPTION:${e(x.detalle)}`] : []), 'TRANSP:TRANSPARENT', 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${e(aviso || x.titulo)}`, 'TRIGGER:-P7D', 'END:VALARM', 'END:VEVENT');
+    L.push('END:VCALENDAR');
+    return L.map(pliega).join('\r\n') + '\r\n';
   }
 
   /* Instantánea para el historial del panel */
@@ -395,6 +624,6 @@
     return { generado: tx(sobre ? o.origen.generado : o.generado, 40), proyecto: tx(o.proyecto, 120), activos };
   }
 
-  return { aSobreBia, desdeCtem, HORIZONTES, DIMENSIONES, NIVELES, CATEGORIAS, ESTRATEGIAS, TIPOS_ACTIVO, TIPOS_PRUEBA, RESULTADOS, SEV, REGLAS,
+  return { nivelD, exigeEns, NIVELES_D, sumaDias, ESCENARIOS, seleccionEscenario, escenario, mejoras, conCambios, agenda, aIcs, ultimaRestauracion, aSobreBia, desdeCtem, HORIZONTES, DIMENSIONES, NIVELES, CATEGORIAS, ESTRATEGIAS, TIPOS_ACTIVO, TIPOS_PRUEBA, RESULTADOS, SEV, REGLAS,
     num, isBlank, fmtH, diasEntre, curvaImpacto, mtpdMatriz, criticidad, tiempoActivo, recuperacionActivos, calcular, auditar, estadoEns, instantanea };
 });

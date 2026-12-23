@@ -4,7 +4,7 @@ const E = window.KairosEngine;
 /* Librería para escribir el Excel propio (nunca lee ficheros ajenos). La versión autónoma la lleva incrustada
  * sin ejecutar; la alojada la pide al CDN con integridad (SRI). */
 const XLSX_LIB = { id: 'xlsx-escribir', cdn: 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js', sri: 'sha384-OUW9euuUyxyHcAhTqbhI+Iyb8LMssXt/cpz0yXhs9UWG2/R/uaWdakx/4cfww7Vb' };
-const VERSION = '1.1.2';
+const VERSION = '1.2.0';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const $ = (s, r = document) => r.querySelector(s);
@@ -13,7 +13,10 @@ const blank = E.isBlank;
 const fmtH = (h) => (lang() === 'en' ? E.fmtH(h).replace(',', '.').replace(' días', ' days') : E.fmtH(h));
 const pct = (x, d = 0) => (Number(x) * 100).toLocaleString(locale(), { maximumFractionDigits: d, minimumFractionDigits: d }) + ' %';
 const eur = (x) => Math.round(Number(x) || 0).toLocaleString(locale()) + ' €';
-const today = () => new Date().toISOString().slice(0, 10);
+// Fecha local: con la UTC, de madrugada en España «hoy» sería ayer
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+/* Para buscar y comparar: sin acentos ni mayúsculas */
+const norm = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 const fmtDate = (iso) => { if (!iso) return '—'; const d = new Date(iso.length === 10 ? iso + 'T00:00:00' : iso); return isNaN(d) ? '—' : d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' }); };
 const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
 const uid = () => { const b = new Uint8Array(6); crypto.getRandomValues(b); return [...b].map((x) => x.toString(36).padStart(2, '0')).join('').slice(0, 10); };
@@ -43,13 +46,13 @@ const initialView = (location.hash || '').replace('#', '');
 const ui = {
   view: 'inicio', fOpen: null, aOpen: null, tOpen: null, sevFiltro: 'todas', preTab: 'hallazgos',
   confirm: null, menu: null, palette: false, paletteQ: '', paletteIdx: 0, lastIn: {}, helpTab: 'inicio', glosarioQ: '',
-  wizard: null, busyXlsx: false
+  wizard: null, busyXlsx: false, sim: null, importar: null, agMes: null, agDia: null
 };
 
 const reglasOff = () => new Set(ws.settings.reglasOff || []);
 function recompute() {
   if (!state) { calc = null; return; }
-  calc = E.calcular(state);
+  calc = E.calcular(state, { hoy: today() });
   const off = reglasOff();
   if (off.size) { calc.checks = calc.checks.filter((c) => !off.has(c.id)); for (const k of ['ncMayor', 'ncMenor', 'obs']) calc.kpi[k] = calc.checks.filter((c) => c.sev === { ncMayor: 'NC mayor', ncMenor: 'NC menor', obs: 'Observación' }[k]).length; }
 }
@@ -78,7 +81,7 @@ function saveProject() {
 }
 addEventListener('pagehide', flushSave);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
-function commit(msg) { recompute(); snapshot(); saveProject(); render(); if (msg) toast(msg); }
+function commit(msg) { olvidarDeshacer(); recompute(); snapshot(); saveProject(); render(); if (msg) toast(msg); }
 
 /* ---------- Proyectos ---------- */
 const activeMeta = () => ws.projects.find((p) => p.id === ws.activeId) || null;
@@ -88,7 +91,7 @@ function openProject(id, view = 'panel') {
   const st = store.get(PKEY(id));
   if (!st) { toast('No se encuentra el proyecto', 'error'); return; }
   state = sanitizeState(st); ws.activeId = id; saveWs();
-  ui.fOpen = ui.aOpen = ui.tOpen = null;
+  ui.fOpen = ui.aOpen = ui.tOpen = ui.sim = ui.agMes = ui.agDia = null; olvidarDeshacer();
   recompute(); snapshot(); saveProject(); go(view);
 }
 function openCase(caseId) {
@@ -104,9 +107,10 @@ function openCase(caseId) {
 }
 function resetCase(caseId) {
   const cs = D.casos.find((c) => c.id === caseId); if (!cs) return;
+  const f = foto(['demo-' + caseId]);
   store.set(PKEY('demo-' + caseId), clone(cs.state));
-  if (ws.activeId === 'demo-' + caseId) { state = sanitizeState(clone(cs.state)); recompute(); render(); }
-  toast('Caso restablecido a su estado original');
+  if (ws.activeId === 'demo-' + caseId) { state = sanitizeState(clone(cs.state)); ui.sim = null; recompute(); render(); }
+  ofrecerDeshacer(f, 'Caso restablecido a su estado original');
 }
 function createProject(st, { view = 'panel', msg } = {}) {
   const id = 'p-' + uid();
@@ -122,9 +126,9 @@ function deleteProject(id) {
   saveWs();
 }
 const ROLES_BASE = ['Responsable de crisis', 'Responsable de recuperación técnica', 'Responsable de comunicación'];
-function blankState({ nombre = '', organizacion = '', sistema = '', categoria = 'MEDIA', responsable = '', alcance = '', funciones = [] } = {}) {
+function blankState({ nombre = '', organizacion = '', sistema = '', categoria = 'MEDIA', disponibilidad = '', responsable = '', alcance = '', funciones = [] } = {}) {
   return {
-    version: 1, meta: { nombre: nombre || organizacion, organizacion, sistema, categoria, responsable, alcance },
+    version: 1, meta: { nombre: nombre || organizacion, organizacion, sistema, categoria, disponibilidad, responsable, alcance },
     funciones, activos: [], proveedores: [],
     bcp: { equipo: ROLES_BASE.map((rol) => ({ rol, titular: '', suplente: '', telefono: '', responsabilidades: '' })), activacion: { umbralHoras: null, autorizado: '', escenarios: '' },
       comunicacion: { primario: '', secundario: '', externo: '', plantilla: '' }, sitio: { tipo: 'ninguno', ubicacion: '', distanciaKm: null, rtoActivacion: null, capacidad: '' } },

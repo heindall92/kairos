@@ -24,23 +24,33 @@ function pageHead(eyebrow, title, lead, actions = '') {
   return `<header class="page-head"><div class="ph-text">${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ''}<h1>${title}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}</div>${actions ? `<div class="ph-actions">${actions}</div>` : ''}</header>`;
 }
 function emptyState(ic, title, text, action = '') { return `<div class="empty-state">${icon(ic, 28)}<h3>${title}</h3><p>${text}</p>${action}</div>`; }
-const fld = (label, control, cls = '') => `<label class="fld ${cls}">${label}${control}</label>`;
+/* Ayuda de los campos con siglas: sale al pasar el ratón o al entrar en el campo */
+const AYUDA = {
+  rto: 'RTO: tiempo máximo desde la interrupción hasta que la función vuelve. Debe ser menor que el MTPD.',
+  rpo: 'RPO: pérdida de datos tolerable, medida en tiempo. La fija la frecuencia de las copias.',
+  mtpd: 'MTPD: tiempo a partir del cual el daño es inaceptable. Se contrasta con la matriz de impacto.',
+  coste: 'Lo que cuesta cada hora sin la función: ingresos, sanciones, personal parado. Con 0 no se calcula exposición.',
+  umbral: 'Horas sin servicio que activan el plan sin esperar a nadie. Debe ser menor que el RTO más exigente.',
+  tiempo: 'Mejor el tiempo medido en una prueba. Vacío: se usa el típico de la estrategia.',
+  dispo: 'El ENS exige op.cont según el nivel de la dimensión de disponibilidad, no según la categoría: BAJO, ninguna; MEDIO, op.cont.1; ALTO, las cuatro.'
+};
+const fld = (label, control, cls = '', ayuda = '') => `<label class="fld ${cls}"${ayuda ? ` data-tip="${esc(AYUDA[ayuda])}"` : ''}><span class="fld-l">${label}${ayuda ? icon('help', 13, 'muted') : ''}</span>${control}</label>`;
 const inTxt = (path, v, extra = '') => `<input type="text" data-set="${path}" value="${esc(v)}" ${extra}>`;
 const inNum = (path, v, extra = '') => `<input type="number" inputmode="decimal" min="0" step="any" data-set="${path}" data-type="hrs" value="${v === null || v === undefined ? '' : esc(v)}" ${extra}>`;
 const inArea = (path, v, extra = '') => `<textarea data-set="${path}" ${extra}>${esc(v)}</textarea>`;
 const inChk = (path, v, label) => `<label class="chk"><input type="checkbox" data-set="${path}" data-type="bool"${v ? ' checked' : ''}><span>${label}</span></label>`;
 
 /* ---------- Render principal ---------- */
-const PROJECT_VIEWS = ['panel', 'funciones', 'dependencias', 'recuperacion', 'copias', 'crisis', 'pruebas', 'preauditoria', 'exportar'];
-const GLOBAL_VIEWS = ['inicio', 'nuevo', 'perfil', 'ajustes', 'ayuda'];
-const TITLES = { inicio: 'Inicio', nuevo: 'Nuevo proyecto', perfil: 'Perfil', ajustes: 'Ajustes', ayuda: 'Ayuda', panel: 'Panel', funciones: 'Funciones e impacto', dependencias: 'Dependencias', recuperacion: 'Recuperación', copias: 'Copias de seguridad', crisis: 'Gestión de crisis', pruebas: 'Pruebas', preauditoria: 'Preauditoría', exportar: 'Exportar' };
+const PROJECT_VIEWS = ['panel', 'funciones', 'dependencias', 'recuperacion', 'copias', 'crisis', 'simulador', 'pruebas', 'agenda', 'preauditoria', 'exportar'];
+const GLOBAL_VIEWS = ['inicio', 'nuevo', 'importar', 'perfil', 'ajustes', 'ayuda'];
+const TITLES = { inicio: 'Inicio', nuevo: 'Nuevo proyecto', importar: 'Importar', perfil: 'Perfil', ajustes: 'Ajustes', ayuda: 'Ayuda', panel: 'Panel', funciones: 'Funciones e impacto', dependencias: 'Dependencias', recuperacion: 'Recuperación', copias: 'Copias de seguridad', crisis: 'Gestión de crisis', simulador: 'Simulador', pruebas: 'Pruebas', agenda: 'Agenda', preauditoria: 'Preauditoría', exportar: 'Exportar' };
 /* El proyecto se recorre en tres fases, como el método: analizar el impacto, planificar la respuesta y verificarla */
 const PHASES = [
   { k: 'analizar', n: 1, label: 'Analizar', ic: 'layers', views: ['funciones', 'dependencias'] },
-  { k: 'planificar', n: 2, label: 'Planificar', ic: 'route', views: ['recuperacion', 'copias', 'crisis'] },
-  { k: 'verificar', n: 3, label: 'Verificar', ic: 'shieldCheck', views: ['pruebas', 'preauditoria', 'exportar'] }
+  { k: 'planificar', n: 2, label: 'Planificar', ic: 'route', views: ['recuperacion', 'copias', 'crisis', 'simulador'] },
+  { k: 'verificar', n: 3, label: 'Verificar', ic: 'shieldCheck', views: ['pruebas', 'agenda', 'preauditoria', 'exportar'] }
 ];
-const VIEW_IC = { inicio: 'home', panel: 'dashboard', funciones: 'layers', dependencias: 'network', recuperacion: 'route', copias: 'hardDrive', crisis: 'users', pruebas: 'flask', preauditoria: 'shieldCheck', exportar: 'download', ayuda: 'help', ajustes: 'sliders', perfil: 'user', nuevo: 'plus' };
+const VIEW_IC = { inicio: 'home', panel: 'dashboard', funciones: 'layers', dependencias: 'network', recuperacion: 'route', copias: 'hardDrive', crisis: 'users', simulador: 'zap', pruebas: 'flask', agenda: 'calendar', preauditoria: 'shieldCheck', exportar: 'download', importar: 'upload', ayuda: 'help', ajustes: 'sliders', perfil: 'user', nuevo: 'plus' };
 const phaseOf = (v) => PHASES.find((p) => p.views.includes(v)) || null;
 const phaseTarget = (k) => { const p = PHASES.find((x) => x.k === k); return (ui.lastIn && ui.lastIn[k]) || p.views[0]; };
 function go(view) {
@@ -52,7 +62,7 @@ function go(view) {
   const h = $('#main h1'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
 }
 /* Tras redibujar, el foco vuelve al mismo control: por su id o, si no tiene, por sus data-* */
-const FOCUS_KEYS = ['act', 'view', 'phase', 'tab', 'v', 'k', 'id', 'case', 'i', 'what', 'menu', 'sev'];
+const FOCUS_KEYS = ['c', 'act', 'view', 'phase', 'tab', 'v', 'k', 'id', 'case', 'i', 'what', 'menu', 'sev'];
 function focusKey(el) {
   if (!el || !el.dataset || !el.dataset.act) return null;
   return FOCUS_KEYS.filter((k) => el.dataset[k] !== undefined).map((k) => `[data-${k}="${CSS.escape(el.dataset[k])}"]`).join('');
@@ -66,12 +76,15 @@ function render() {
   $('#tabbar').innerHTML = renderTabbar();
   // Con un menú abierto, el resto de la página queda inerte: ni foco ni clics detrás del menú
   $('#main').inert = !!ui.menu; $('#tabbar').inert = !!ui.menu;
-  const V = { inicio: vInicio, nuevo: vNuevo, perfil: vPerfil, ajustes: vAjustes, ayuda: vAyuda, panel: vPanel, funciones: vFunciones, dependencias: vDependencias, recuperacion: vRecuperacion, copias: vCopias, crisis: vCrisis, pruebas: vPruebas, preauditoria: vPreauditoria, exportar: vExportar };
+  const V = { inicio: vInicio, nuevo: vNuevo, importar: vImportar, perfil: vPerfil, ajustes: vAjustes, ayuda: vAyuda, panel: vPanel, funciones: vFunciones, dependencias: vDependencias, recuperacion: vRecuperacion, copias: vCopias, crisis: vCrisis, simulador: vSimulador, pruebas: vPruebas, agenda: vAgenda, preauditoria: vPreauditoria, exportar: vExportar };
   $('#view').innerHTML = (state && isDemo() && PROJECT_VIEWS.includes(ui.view) ? demoBanner() : '') + (V[ui.view] || vInicio)();
   document.documentElement.toggleAttribute('data-sub', !!(state && phaseOf(ui.view)));
   renderPalette();
   localize();
+  if ($('.tip')) $('.tip').hidden = true; // el elemento que lo abrió ya no existe
   moveThumb('#top .phases'); moveThumb('#view .tabs');
+  // La ficha activa siempre a la vista en las filas que se desplazan
+  for (const [c, a] of [['.subnav', '[aria-current="page"]'], ['.sim-cards', '.on']]) { const f = $(c); const el = f && f.querySelector(a); if (el && f.scrollWidth > f.clientWidth) { const a = el.getBoundingClientRect(); const b = f.getBoundingClientRect(); f.scrollLeft += a.left + a.width / 2 - b.left - b.width / 2; } }
   // Lo que solo está en un tooltip también llega al teclado y al lector de pantalla
   document.querySelectorAll('#view [data-tip].tipable').forEach((el) => {
     el.setAttribute('tabindex', '0'); el.setAttribute('role', 'img'); el.setAttribute('aria-label', lang() === 'en' ? tr(el.getAttribute('data-tip')) : el.getAttribute('data-tip'));
@@ -124,7 +137,7 @@ function renderTop() {
   const phases = state ? `<nav class="phases" aria-label="Fases del proyecto"><span class="thumb" aria-hidden="true"></span>
       <button type="button" data-act="nav" data-view="panel"${ui.view === 'panel' ? ' aria-current="page"' : ''}>${icon('dashboard', 15)}<span>Panel</span></button>
       ${PHASES.map((x) => `<button type="button" data-act="phase" data-phase="${x.k}"${ph && ph.k === x.k ? ' aria-current="page"' : ''}><span class="pn num">${x.n}</span><span>${x.label}</span>${phaseBadge(x.k)}</button>`).join('')}</nav>` : '<span class="phases-gap"></span>';
-  const sub = state && ph ? `<nav class="subnav" aria-label="${ph.label}"><span class="sub-phase"><span class="pn num">${ph.n}</span>${ph.label}</span>${ph.views.map((v) => `<button type="button" data-act="nav" data-view="${v}"${ui.view === v ? ' aria-current="page"' : ''}>${icon(VIEW_IC[v], 15)}<span>${TITLES[v]}</span>${v === 'preauditoria' && countSev('NC mayor') ? `<span class="count crit">${countSev('NC mayor')}</span>` : ''}</button>`).join('')}</nav>` : '';
+  const sub = state && ph ? `<nav class="subnav" aria-label="${ph.label}"><span class="sub-phase"><span class="pn num">${ph.n}</span>${ph.label}</span>${ph.views.map((v) => `<button type="button" data-act="nav" data-view="${v}"${ui.view === v ? ' aria-current="page"' : ''}>${icon(VIEW_IC[v], 15)}<span>${TITLES[v]}</span>${v === 'preauditoria' && countSev('NC mayor') ? `<span class="count crit">${countSev('NC mayor')}</span>` : ''}${v === 'agenda' && agVencidas() ? `<span class="count crit">${agVencidas()}</span>` : ''}</button>`).join('')}</nav>` : '';
   return `<div class="bar">
     <button type="button" class="brand" data-act="nav" data-view="inicio" aria-label="KAIROS · Inicio"${ui.view === 'inicio' ? ' aria-current="page"' : ''}>${logo(28)}<span class="wordmark">Kairos</span></button>
     <div class="pop-wrap">${pill}${ui.menu === 'proyectos' ? '<div class="menu-scrim" aria-hidden="true"></div>' + projectMenu() : ''}</div>
@@ -164,6 +177,7 @@ function accountMenu() {
     <button type="button" role="menuitem" class="menu-item" data-act="nav" data-view="ajustes">${icon('sliders', 16)}<span>Ajustes</span></button>
     <button type="button" role="menuitem" class="menu-item" data-act="nav" data-view="ayuda">${icon('help', 16)}<span>Ayuda</span><kbd>?</kbd></button>
     <button type="button" role="menuitem" class="menu-item" data-act="cycle-theme">${icon('moon', 16)}<span>Cambiar tema</span></button>
+    <button type="button" role="menuitem" class="menu-item solo-movil" data-act="set" data-k="idioma" data-v="${ws.settings.idioma === 'en' ? 'es' : 'en'}">${icon('globo', 16)}<span class="no-tr">${ws.settings.idioma === 'en' ? 'Español' : 'English'}</span></button>
   </div>`;
 }
 function demoBanner() {
@@ -175,26 +189,41 @@ function demoBanner() {
 
 /* ---------- Paleta de comandos ---------- */
 function paletteItems() {
-  const q = ui.paletteQ.trim().toLowerCase();
+  const q = norm(ui.paletteQ).split(/\s+/).filter(Boolean);
   const items = [];
-  const V = [['inicio', 'home'], ['panel', 'dashboard'], ['funciones', 'layers'], ['dependencias', 'network'], ['recuperacion', 'route'], ['copias', 'hardDrive'], ['crisis', 'users'], ['pruebas', 'flask'], ['preauditoria', 'shieldCheck'], ['exportar', 'download'], ['ayuda', 'help'], ['ajustes', 'sliders'], ['perfil', 'user'], ['nuevo', 'plus']];
+  const V = [['inicio', 'home'], ['panel', 'dashboard'], ['funciones', 'layers'], ['dependencias', 'network'], ['recuperacion', 'route'], ['copias', 'hardDrive'], ['crisis', 'users'], ['simulador', 'zap'], ['pruebas', 'flask'], ['agenda', 'calendar'], ['preauditoria', 'shieldCheck'], ['exportar', 'download'], ['ayuda', 'help'], ['ajustes', 'sliders'], ['perfil', 'user'], ['nuevo', 'plus'], ['importar', 'upload']];
   for (const [v, ic] of V) if (state || !PROJECT_VIEWS.includes(v)) items.push({ grupo: 'Ir a', label: TITLES[v], ic, act: () => go(v) });
+  if (deshacer) items.push({ grupo: 'Acciones', label: 'Deshacer el último cambio', ic: 'refresh', act: revertir });
   if (state) {
     items.push({ grupo: 'Acciones', label: 'Descargar el plan de continuidad (.md)', ic: 'fileText', act: () => exportar('plan') });
     items.push({ grupo: 'Acciones', label: 'Descargar el libro Excel del BIA y el plan', ic: 'sheet', act: () => exportXlsx() });
     items.push({ grupo: 'Acciones', label: 'Añadir una función', ic: 'plus', act: () => addFuncion() });
     items.push({ grupo: 'Acciones', label: 'Registrar una prueba', ic: 'flask', act: () => addPrueba() });
+    for (const [id, e] of Object.entries(E.ESCENARIOS)) items.push({ grupo: 'Acciones', label: `Simular: ${e.label}`, ic: SIM_IC[id], soloQ: true, act: () => simAbrir(id) });
+    items.push({ grupo: 'Acciones', label: 'Llevar la agenda al calendario (.ics)', ic: 'calendar', act: () => agIcs() });
   }
   items.push({ grupo: 'Acciones', label: 'Cambiar entre tema claro y oscuro', ic: 'moon', act: () => { ws.settings.tema = document.documentElement.getAttribute('data-theme') === 'dark' || (ws.settings.tema === 'sistema' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'claro' : 'oscuro'; saveWs(); applyTheme(); render(); } });
   for (const c of D.casos) items.push({ grupo: 'Casos de ejemplo', label: `Abrir ${c.titulo}`, ic: caseIcon(c.id), act: () => openCase(c.id) });
   if (state) {
     for (const f of calc.funciones) items.push({ grupo: 'Funciones', label: `${f.id} · ${f.nombre}`, ic: 'layers', hint: `RTO ${fmtH(f.rto)}`, act: () => { ui.fOpen = f.id; go('funciones'); } });
-    for (const a of calc.activos) items.push({ grupo: 'Activos', label: `${a.id} · ${a.nombre}`, ic: 'server', hint: E.ESTRATEGIAS[a.a.estrategia].label, act: () => { ui.aOpen = a.id; go('recuperacion'); } });
+    for (const a of calc.activos) items.push({ grupo: 'Activos', label: `${a.id} · ${a.nombre}`, ic: 'server', hint: E.ESTRATEGIAS[a.a.estrategia].label, act: () => { ui.aOpen = a.id; go('recuperacion'); }, mas: a.a.responsable + ' ' + a.a.tipo });
+    for (const p of state.proveedores) items.push({ grupo: 'Proveedores', label: `${p.id} · ${p.nombre}`, ic: 'handshake', hint: p.servicio, act: () => go('dependencias'), mas: p.servicio + ' ' + p.contacto });
+    for (const r of state.bcp.equipo) for (const n of [r.titular, r.suplente]) if (n) items.push({ grupo: 'Equipo de crisis', label: n, ic: 'user', hint: r.rol, act: () => go('crisis'), mas: r.rol });
+    for (const t of state.pruebas) items.push({ grupo: 'Pruebas', label: `${t.id} · ${E.TIPOS_PRUEBA[t.tipo].label}`, ic: 'flask', hint: fmtDate(t.fecha), act: () => { ui.tOpen = t.id; go('pruebas'); }, mas: t.gaps + ' ' + t.accion + ' ' + [...t.funciones, ...t.activos].join(' ') });
+    for (const c of calc.checks) items.push({ grupo: 'Incidencias', label: `${c.id} · ${c.titulo}`, ic: 'alert', hint: c.ambito, act: () => { ui.preTab = 'hallazgos'; ui.sevFiltro = 'todas'; go('preauditoria'); irAIncidencia(accKey(c)); }, mas: c.ambito + ' ' + c.detalle });
   }
-  const blob = (it) => (it.label + ' ' + it.grupo + ' ' + tr(it.label) + ' ' + tr(it.grupo)).toLowerCase();
-  const res = q ? items.filter((it) => blob(it).includes(q)) : items.filter((it) => it.grupo !== 'Funciones' && it.grupo !== 'Activos');
-  return res.slice(0, 40);
+  for (const [t, d] of GLOSARIO) items.push({ grupo: 'Glosario', label: t, ic: 'book', soloQ: true, act: () => { ui.helpTab = 'glosario'; ui.glosarioQ = t; go('ayuda'); }, mas: d + ' ' + tr(d) });
+  if (!q.length) return items.filter((it) => !it.soloQ && ['Ir a', 'Acciones', 'Casos de ejemplo'].includes(it.grupo)).slice(0, 40);
+  // Cada palabra debe aparecer; lo que coincide en el nombre va antes que lo que solo coincide en el detalle
+  const punt = (it) => { const l = norm(it.label + ' ' + tr(it.label)); const t = `${l} ${norm(it.grupo + ' ' + tr(it.grupo) + ' ' + (it.mas || ''))}`; return !q.every((w) => t.includes(w)) ? 0 : q.every((w) => l.includes(w)) ? 2 : 1; };
+  const res = items.map((it) => [punt(it), it]).filter((x) => x[0]);
+  // Máximo por grupo: las incidencias no deben tapar lo demás
+  const mejor = new Map(); for (const [p, it] of res) mejor.set(it.grupo, Math.max(p, mejor.get(it.grupo) || 0));
+  const orden = [...mejor.keys()].sort((a, b) => mejor.get(b) - mejor.get(a));
+  return orden.flatMap((g) => res.filter((x) => x[1].grupo === g).sort((a, b) => b[0] - a[0]).slice(0, 8).map((x) => x[1])).slice(0, 40);
 }
+function irAIncidencia(key) { const el = [...document.querySelectorAll('.finding')].find((x) => x.dataset.key === key); if (el) { el.scrollIntoView({ block: 'center' }); el.setAttribute('tabindex', '-1'); el.focus({ preventScroll: true }); } }
+function simAbrir(tipo) { ui.sim = null; const u = sim(); u.tipo = tipo; u.act = u.prov = null; go('simulador'); }
 function renderPalette() {
   const host = $('#palette');
   if (!ui.palette) {
@@ -213,7 +242,7 @@ function renderPalette() {
   if (host.hidden && !ui._palReturn) ui._palReturn = document.activeElement !== document.body ? document.activeElement : null;
   host.hidden = false;
   if (!wasOpen || !$('#pal-q')) {
-    host.innerHTML = `<div class="overlay" data-act="pal-close"></div><div class="palette" role="dialog" aria-modal="true" aria-label="Buscar"><div class="pal-in">${icon('search', 18)}<input id="pal-q" type="text" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Buscar" placeholder="Busca una función, un activo, una sección o una acción…" value="${esc(ui.paletteQ)}" autocomplete="off"><kbd>Esc</kbd></div><div class="pal-list" id="pal-list" role="listbox" aria-label="Resultados"></div></div>`;
+    host.innerHTML = `<div class="overlay" data-act="pal-close"></div><div class="palette" role="dialog" aria-modal="true" aria-label="Buscar"><div class="pal-in">${icon('search', 18)}<input id="pal-q" type="text" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Buscar" placeholder="Busca funciones, activos, personas, pruebas, incidencias…" value="${esc(ui.paletteQ)}" autocomplete="off"><kbd>Esc</kbd></div><div class="pal-list" id="pal-list" role="listbox" aria-label="Resultados"></div></div>`;
   }
   $('#pal-list').innerHTML = html || '<div class="pal-empty" role="status">Sin resultados.</div>';
   const q = $('#pal-q'); if (q) { if (items.length) q.setAttribute('aria-activedescendant', 'pal-' + ui.paletteIdx); else q.removeAttribute('aria-activedescendant'); }
@@ -224,9 +253,9 @@ function renderPalette() {
 
 /* ---------- Avisos ---------- */
 let toastT = null;
-function toast(msg, kind) {
+function toast(msg, kind, accion) {
   const t = $('#toast'); const err = kind === 'error';
   t.classList.toggle('err', err); t.setAttribute('role', err ? 'alert' : 'status');
-  t.innerHTML = `${icon(err ? 'alert' : 'check', 16)}<span>${esc(tr(msg))}</span>`; t.hidden = false;
-  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, err ? 5000 : 2600);
+  t.innerHTML = `${icon(err ? 'alert' : 'check', 16)}<span>${esc(tr(msg))}</span>${accion ? `<button type="button" class="toast-b" data-act="${accion.act}">${esc(tr(accion.label))}</button>` : ''}`; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, accion ? 9000 : err ? 5000 : 2600);
 }

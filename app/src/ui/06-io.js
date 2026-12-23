@@ -23,7 +23,7 @@ function exportar(que) {
 function planMd() {
   const m = state.meta; const k = calc.kpi; const b = state.bcp; const L = [];
   L.push(`# Plan de continuidad de negocio — ${md(m.nombre || m.organizacion)}`, '',
-    `**Organización:** ${md(m.organizacion)}  `, `**Sistema y alcance:** ${md(m.sistema)}  `, `**Categoría del sistema (ENS):** ${m.categoria}  `,
+    `**Organización:** ${md(m.organizacion)}  `, `**Sistema y alcance:** ${md(m.sistema)}  `, `**Categoría del sistema (ENS):** ${m.categoria} · **Nivel de disponibilidad:** ${E.nivelD(state)}  `,
     `**Responsable:** ${md(m.responsable)}  `, `**Versión:** ${md(state.revision.version || '—')} · **Fecha:** ${state.revision.fecha || '—'} · **Próxima revisión:** ${state.revision.proxima || '—'}  `,
     `**Aprobado por:** ${md(state.revision.aprobadoPor || 'Pendiente')}  `, `**Elaborado por:** ${md(firma())} · KAIROS ${VERSION} · ${today()}`, '');
   if (m.alcance) L.push('## 1. Alcance', '', mdBlock(m.alcance), '');
@@ -31,7 +31,7 @@ function planMd() {
     `- Exposición económica por incidente (horas por encima del RTO × coste por hora): **${Math.round(k.exposicion).toLocaleString('es-ES')} €**.`, `- Preauditoría: **${k.ncMayor} NC mayores**, ${k.ncMenor} NC menores, ${k.obs} observaciones.`, '');
   L.push('| Medida ENS | Nombre | Exigida | Estado |', '|---|---|---|---|', ...calc.ens.map((e) => `| ${e.code} | ${e.nombre} | ${yes(e.aplica)} | ${e.estado} |`), '');
   L.push('## 3. Análisis de impacto (BIA)', '', '| Función | Criticidad | RTO | RPO | MTPD | MTPD según impacto | Vuelve con lo actual | € / hora |', '|---|---|---|---|---|---|---|---|');
-  for (const x of calc.funciones) L.push(`| ${x.id} · ${md(x.nombre)} | ${x.criticidad} | ${mdH(x.rto)} | ${mdH(x.rpo)} | ${mdH(x.mtpd)} | ${x.mtpdMatriz === null ? '> 7 días' : mdH(x.mtpdMatriz)} | ${mdH(x.rtoAlcanzable)}${x.cumpleRto === false ? ' ✗' : ''} | ${Math.round(x.costeHora).toLocaleString('es-ES')} |`);
+  for (const x of calc.funciones) L.push(`| ${x.id} · ${md(x.nombre)} | ${x.criticidad} | ${mdH(x.rto)} | ${mdH(x.rpo)} | ${mdH(x.mtpd)} | ${x.mtpdMatriz === null ? '> 7 días' : mdH(x.mtpdMatriz)} | ${mdH(x.rtoAlcanzable)}${x.cumpleRto === false ? ' ✗' : x.duda ? ' (sin confirmar)' : ''} | ${Math.round(x.costeHora).toLocaleString('es-ES')} |`);
   L.push('', '### Impacto en el tiempo', '', `| Función | ${E.HORIZONTES.map((h) => h.label).join(' | ')} |`, `|---|${E.HORIZONTES.map(() => '---').join('|')}|`);
   for (const x of calc.funciones) L.push(`| ${x.id} | ${x.curva.map((v) => E.NIVELES[v]).join(' | ')} |`);
   L.push('', '### Dependencias', '');
@@ -48,7 +48,7 @@ function planMd() {
       p.pasos ? mdBlock(p.pasos) : '_Sin procedimiento documentado._', '', `**Criterio de éxito:** ${p.exito ? md(p.exito) : '_sin definir_'}  `, p.credenciales ? `**Credenciales:** ${md(p.credenciales)}` : '', '');
   }
   L.push('## 5. Copias de seguridad', '', '| Activo | Tipo | Frecuencia | Retención | Fuera de sede | Cifrada | Inmutable | Última restauración | Resultado |', '|---|---|---|---|---|---|---|---|---|');
-  for (const a of state.activos) { const c = a.backup; if (!c.aplica) { L.push(`| ${a.id} · ${md(a.nombre)} | Sin copia | | | | | | | |`); continue; } L.push(`| ${a.id} · ${md(a.nombre)} | ${md(c.tipo)} | ${mdH(c.frecuenciaHoras)} | ${c.retencionDias ?? '—'} días | ${yes(c.offsite)} | ${yes(c.cifrado)} | ${yes(c.inmutable)} | ${c.ultimaRestauracion || '—'} | ${c.resultado} |`); }
+  for (const a of state.activos) { const c = a.backup; if (!c.aplica) { L.push(`| ${a.id} · ${md(a.nombre)} | Sin copia | | | | | | | |`); continue; } L.push(`| ${a.id} · ${md(a.nombre)} | ${md(c.tipo)} | ${mdH(c.frecuenciaHoras)} | ${c.retencionDias ?? '—'} días | ${yes(c.offsite)} | ${yes(c.cifrado)} | ${yes(c.inmutable)} | ${calc.activos.find((x) => x.id === a.id).restauracion.fecha || '—'} | ${calc.activos.find((x) => x.id === a.id).restauracion.resultado} |`); }
   L.push('', '## 6. Gestión de crisis (BCP)', '', '### Equipo de crisis', '', '| Rol | Titular | Suplente | Teléfono 24 h | Responsabilidades |', '|---|---|---|---|---|',
     ...b.equipo.map((r) => `| ${md(r.rol)} | ${md(r.titular)} | ${md(r.suplente || '—')} | ${md(r.telefono)} | ${md(r.responsabilidades)} |`), '',
     '### Activación', '', `- Umbral: **${b.activacion.umbralHoras === null ? 'sin definir' : 'T+' + mdH(b.activacion.umbralHoras) + ' sin servicio'}**.`, `- Autoriza: ${md(b.activacion.autorizado || 'sin definir')}.`, '', b.activacion.escenarios ? mdBlock(b.activacion.escenarios) : '', '',
@@ -114,13 +114,13 @@ async function exportXlsx() {
     const wb = X.utils.book_new();
     const h = (v) => (v === null || v === undefined || v === Infinity ? '' : v);
     X.utils.book_append_sheet(wb, sheet([['Función', 'Nombre', 'Responsable', 'Criticidad', 'RTO (h)', 'RPO (h)', 'MTPD (h)', 'MTPD según impacto (h)', 'Vuelve con lo actual (h)', 'Cumple RTO', 'Pérdida de datos posible (h)', 'Cumple RPO', 'Coste por hora (€)', 'Exposición (€)', ...E.HORIZONTES.map((x) => `Impacto ${x.label}`), 'Alternativa manual'],
-      ...calc.funciones.map((x) => [x.id, x.nombre, x.f.responsable, x.criticidad, h(x.rto), h(x.rpo), h(x.mtpd), h(x.mtpdMatriz), x.rtoAlcanzable, x.cumpleRto === null ? '' : yes(x.cumpleRto), h(x.rpoAlcanzable), x.cumpleRpo === null ? '' : yes(x.cumpleRpo), x.costeHora, Math.round(x.exposicion), ...x.curva.map((v) => E.NIVELES[v]), x.f.alternativa])], [8, 28, 22, 10, 8, 8, 8, 12, 12, 10, 12, 10, 12, 12, 10, 10, 10, 10, 10, 40]), 'BIA');
+      ...calc.funciones.map((x) => [x.id, x.nombre, x.f.responsable, x.criticidad, h(x.rto), h(x.rpo), h(x.mtpd), h(x.mtpdMatriz), h(x.rtoAlcanzable), x.cumpleRto === null ? '' : yes(x.cumpleRto), h(x.rpoAlcanzable), x.cumpleRpo === null ? '' : yes(x.cumpleRpo), x.costeHora, Math.round(x.exposicion), ...x.curva.map((v) => E.NIVELES[v]), x.f.alternativa])], [8, 28, 22, 10, 8, 8, 8, 12, 12, 10, 12, 10, 12, 12, 10, 10, 10, 10, 10, 40]), 'BIA');
     X.utils.book_append_sheet(wb, sheet([['Función', 'Depende de activos', 'Depende de funciones', 'Depende de proveedores', 'Marca el ritmo'],
       ...state.funciones.map((f) => [f.id, f.dependencias.activos.join(', '), f.dependencias.funciones.join(', '), f.dependencias.proveedores.map(nombreP).join(', '), causaTxt(calc.fxById.get(f.id).rtoCausa)])], [8, 30, 22, 34, 34]), 'Dependencias');
     X.utils.book_append_sheet(wb, sheet([['Orden', 'Activo', 'Nombre', 'Tipo', 'Guarda datos', 'Estrategia', 'Tiempo (h)', 'Empieza (h)', 'Listo (h)', 'Lo necesitan antes de (h)', 'Necesita antes', 'Ubicación', 'Responsable', 'Pasos', 'Criterio de éxito'],
       ...calc.ordenRecuperacion.map((r) => [r.orden, r.id, r.nombre, r.a.tipo, yes(r.a.datos), E.ESTRATEGIAS[r.a.estrategia].label, r.tiempo, r.inicio, r.fin, h(r.rtoObjetivo), r.a.dependeDe.join(', '), r.a.ubicacion, r.a.responsable, r.a.procedimiento.pasos, r.a.procedimiento.exito])], [6, 8, 28, 14, 10, 14, 9, 9, 9, 12, 16, 28, 22, 60, 40]), 'Recuperación');
     X.utils.book_append_sheet(wb, sheet([['Activo', 'Nombre', 'Copia', 'Tipo', 'Frecuencia (h)', 'Retención (días)', 'Fuera de sede', 'Cifrada', 'Inmutable', 'Última restauración', 'Resultado'],
-      ...state.activos.map((a) => { const c = a.backup; return c.aplica ? [a.id, a.nombre, 'Sí', c.tipo, h(c.frecuenciaHoras), h(c.retencionDias), yes(c.offsite), yes(c.cifrado), yes(c.inmutable), c.ultimaRestauracion, c.resultado] : [a.id, a.nombre, 'No', '', '', '', '', '', '', '', '']; })], [8, 28, 7, 24, 12, 12, 10, 9, 10, 16, 11]), 'Copias');
+      ...state.activos.map((a) => { const c = a.backup; return c.aplica ? [a.id, a.nombre, 'Sí', c.tipo, h(c.frecuenciaHoras), h(c.retencionDias), yes(c.offsite), yes(c.cifrado), yes(c.inmutable), calc.activos.find((x) => x.id === a.id).restauracion.fecha, calc.activos.find((x) => x.id === a.id).restauracion.resultado] : [a.id, a.nombre, 'No', '', '', '', '', '', '', '', '']; })], [8, 28, 7, 24, 12, 12, 10, 9, 10, 16, 11]), 'Copias');
     X.utils.book_append_sheet(wb, sheet([['Rol', 'Titular', 'Suplente', 'Teléfono 24 h', 'Responsabilidades'], ...state.bcp.equipo.map((r) => [r.rol, r.titular, r.suplente, r.telefono, r.responsabilidades]), [], ['Umbral de activación (h)', h(state.bcp.activacion.umbralHoras)], ['Autoriza', state.bcp.activacion.autorizado], ['Canal principal', state.bcp.comunicacion.primario], ['Canal si caen los sistemas', state.bcp.comunicacion.secundario], ['Sitio alternativo', `${state.bcp.sitio.tipo} · ${state.bcp.sitio.ubicacion}`], ['Activación del sitio (h)', h(state.bcp.sitio.rtoActivacion)]], [30, 30, 30, 16, 50]), 'Crisis');
     X.utils.book_append_sheet(wb, sheet([['Prueba', 'Fecha', 'Tipo', 'Funciones', 'Activos', 'RTO medido (h)', 'RPO medido (h)', 'Resultado', 'Carencias', 'Acción correctiva', 'Responsable'],
       ...state.pruebas.map((t) => [t.id, t.fecha, E.TIPOS_PRUEBA[t.tipo].label, t.funciones.join(', '), t.activos.join(', '), h(t.rtoReal), h(t.rpoReal), t.resultado, t.gaps, t.accion, t.responsable])], [8, 11, 20, 14, 14, 12, 12, 10, 40, 40, 22]), 'Pruebas');
@@ -139,26 +139,19 @@ function importCtem(text, raw) {
   const cx = E.desdeCtem(raw);
   if (!cx || !Object.keys(cx.activos).length) { toast('El fichero no es un sobre de activos de CTEM-Nexus', 'error'); return; }
   const ids = new Set(state.activos.map((a) => a.id)); const n = Object.keys(cx.activos).filter((id) => ids.has(id)).length;
-  state.ctem = cx; state = sanitizeState(state);
-  commit(`Exposición importada: ${n} de ${Object.keys(cx.activos).length} activos emparejados`);
+  const f = foto([ws.activeId]); state.ctem = cx; state = sanitizeState(state); commit();
+  ofrecerDeshacer(f, `Exposición importada: ${n} de ${Object.keys(cx.activos).length} activos emparejados`);
 }
 /* Importación de proyecto y copia de seguridad */
 function importProyecto(text) {
   let raw; try { raw = safeParse(text); } catch (e) { toast('El fichero no es un JSON válido', 'error'); return; }
   if (isObj(raw) && raw.format === 'yrd-ecosistema') return importCtem(text, raw);
-  if (isObj(raw) && isObj(raw.ws) && Array.isArray(raw.proyectos)) return restaurar(raw);
+  if (isObj(raw) && isObj(raw.ws) && Array.isArray(raw.proyectos)) return compararCopia(raw);
   if (!isObj(raw) || !Array.isArray(raw.funciones)) { toast('El fichero no es un proyecto de KAIROS', 'error'); return; }
-  createProject(raw, { msg: 'Proyecto importado' });
+  compararProyecto(raw);
 }
 function backup() {
+  flushSave();
   const data = { app: 'kairos', version: VERSION, fecha: new Date().toISOString(), ws, proyectos: ws.projects.map((p) => ({ id: p.id, state: store.get(PKEY(p.id)) })).filter((x) => x.state) };
   saveFile(`kairos_copia_${today()}.json`, JSON.stringify(data), 'application/json');
-}
-function restaurar(raw) {
-  const nws = sanitizeWs(raw.ws); let n = 0;
-  for (const p of arr(raw.proyectos, 300)) if (isObj(p) && PROJ_ID.test(String(p.id)) && nws.projects.some((x) => x.id === p.id)) { store.set(PKEY(p.id), sanitizeState(p.state)); n++; }
-  nws.projects = nws.projects.filter((x) => store.get(PKEY(x.id)));
-  ws = nws; saveWs(); applyTheme();
-  state = null; if (ws.activeId && store.get(PKEY(ws.activeId))) state = sanitizeState(store.get(PKEY(ws.activeId))); else ws.activeId = null;
-  recompute(); go(state ? 'panel' : 'inicio'); toast(`Copia restaurada: ${plural(n, 'proyecto', 'proyectos')}`);
 }

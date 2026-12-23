@@ -1,5 +1,27 @@
 # Cambios
 
+## 1.2.0 · diciembre de 2026
+
+**Correcciones que cambian resultados.** Conviene revisar los proyectos ya hechos.
+- **El ENS exigía de más.** La app pedía op.cont.1 desde categoría BÁSICA y op.cont.2 y op.cont.3 desde MEDIA. Según el anexo II del RD 311/2022, estas medidas dependen del nivel de **disponibilidad**: op.cont.1 desde MEDIO y op.cont.2, op.cont.3 y op.cont.4 solo en ALTO. Hay un campo nuevo para ese nivel; si se deja vacío, se toma el que corresponde a la categoría. mp.info.6 cita también sus refuerzos R1 y R2.
+- **Falsos «a tiempo».** Una función sin dependencias, con un proveedor sin plazo o dentro de un círculo contaba como recuperada a tiempo. Ahora sale «Sin confirmar» y no suma. Regla nueva **DEP-05**: función sin dependencias identificadas. Ya son 30 reglas.
+- **Pruebas futuras.** Una prueba con fecha futura contaba como evidencia. Ahora es una prueba planificada y no cuenta hasta que se registra su resultado.
+- **Restauraciones.** Registrar una prueba de restauración no actualizaba la copia. Ahora cuenta la más reciente de las dos.
+- **Referencias ISO 22301.** Las reglas del análisis de impacto citan § 8.2.2; citaban § 8.2.3, que es la evaluación de riesgos.
+- **«Hoy» es la fecha local**, no la UTC.
+
+**Nuevo.**
+- **Simulador:** qué cae y cuándo vuelve con un ransomware, la pérdida de la sede, el fallo de un activo o la caída de un proveedor. Prepara un ejercicio de mesa con lo previsto.
+- **Mejoras:** el plan mínimo para llegar a tiempo, con el antes y el después, y lo que no se arregla cambiando activos. Se aplica con un botón.
+- **Agenda:** restauraciones, ejercicios, revisión y acciones con su fecha límite, calendario, planificación y exportación .ics.
+- **Importar comparando:** una copia o un proyecto que ya existe se compara antes de guardar nada. Antes, restaurar una copia sustituía todo sin avisar. Se puede soltar el fichero en cualquier parte.
+- **Deshacer** (Ctrl/⌘ + Z) para borrados, restablecer un caso, importar y aplicar mejoras.
+- **Datos del proyecto** editables desde el Panel: antes no se podían cambiar tras crearlo.
+- **Buscador** sin acentos ni orden de palabras, con proveedores, equipo de crisis, pruebas, incidencias y glosario.
+- **Ayudas** en los campos con siglas y cambio de idioma en el móvil.
+
+**Pruebas.** 26 del motor (antes 18), 161 de extremo a extremo (antes 102) y axe con 0 infracciones también en las vistas nuevas. Las de navegador van en paralelo. La CI se fija en `ubuntu-24.04`, la última que admite Playwright 1.56.
+
 ## 1.1.2 · octubre de 2026
 
 - **Herramientas GRC del autor:** Ayuda → Acerca de pasa a nueve herramientas. Se suma **Atlas GRC**, que enseña la ISO/IEC 27001 desde cero con lecciones, prácticas, simulacros CertiProf y la ciudad de Albatrel que crece contigo. La frase de resumen empieza por «Atlas te enseña la norma».
