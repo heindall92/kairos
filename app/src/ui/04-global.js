@@ -3,16 +3,17 @@ const ROLES = ['Responsable de continuidad (BCM)', 'Responsable de Seguridad (CI
 const COLORS = ['green', 'blue', 'teal', 'amber', 'rose', 'slate'];
 const COLOR_NAME = { green: 'Verde', blue: 'Azul', teal: 'Verde agua', amber: 'Ámbar', rose: 'Rojo', slate: 'Pizarra' };
 const ACCENTS = [['green', 'Verde'], ['blue', 'Azul'], ['teal', 'Verde agua'], ['amber', 'Ámbar'], ['rose', 'Rojo'], ['graphite', 'Grafito']];
+/* RD 311/2022, anexo II: op.cont depende del nivel de la dimensión de disponibilidad */
 const CAT_TXT = {
-  'BÁSICA': 'Se exige el análisis de impacto (op.cont.1).',
-  MEDIA: 'Se exigen el análisis de impacto, el plan de continuidad y las pruebas periódicas (op.cont.1 a op.cont.3).',
-  ALTA: 'Se exigen además medios alternativos (op.cont.4): sitio de recuperación o procedimientos manuales probados.'
+  BAJO: 'Con disponibilidad BAJA, el ENS no exige ninguna medida op.cont. Las reglas de ISO 22301 se aplican igual.',
+  MEDIO: 'Con disponibilidad MEDIA, el ENS exige el análisis de impacto (op.cont.1).',
+  ALTO: 'Con disponibilidad ALTA, el ENS exige las cuatro medidas: análisis de impacto, plan de continuidad, pruebas periódicas y medios alternativos (op.cont.1 a op.cont.4).'
 };
 
 /* Resumen de cada caso de ejemplo (se calcula con la fecha de hoy) */
 const caseMetaCache = {};
 function caseMeta(c) {
-  if (!caseMetaCache[c.id]) { const r = E.calcular(c.state); caseMetaCache[c.id] = { funciones: r.kpi.funciones, cumplen: r.kpi.cumplenRto, evaluables: r.kpi.evaluables, ncMayor: r.kpi.ncMayor, rows: dialRows(r) }; }
+  if (!caseMetaCache[c.id]) { const r = E.calcular(c.state, { hoy: today() }); caseMetaCache[c.id] = { funciones: r.kpi.funciones, cumplen: r.kpi.cumplenRto, evaluables: r.kpi.evaluables, ncMayor: r.kpi.ncMayor, rows: dialRows(r) }; }
   return caseMetaCache[c.id];
 }
 function vInicio() {
@@ -45,7 +46,7 @@ function vInicio() {
       <div class="row span2"><button type="button" class="btn primary sm" data-act="ob-save">${icon('check', 15)}Guardar</button><button type="button" class="btn ghost sm" data-act="ob-skip">Omitir</button></div></div></div>` : ''}
   <div class="start-grid">
     <button type="button" class="start-card primary" data-act="nav" data-view="nuevo"><span class="sc-ic">${icon('plus', 22)}</span><b>Nuevo proyecto</b><span>Asistente en tres pasos: organización y categoría, funciones de negocio con sus objetivos de recuperación y resumen de lo que exige el ENS.</span><em>Crear proyecto ${icon('arrowRight', 16)}</em></button>
-    <button type="button" class="start-card" data-act="import-json"><span class="sc-ic">${icon('upload', 22)}</span><b>Importar un proyecto</b><span>Abre un proyecto exportado desde KAIROS en formato JSON. Todo lo importado se valida antes de usarse.</span><em>Elegir fichero .json ${icon('arrowRight', 16)}</em></button>
+    ${zonaSoltar('import-json', 'Importar un proyecto o una copia', 'Suelta aquí el JSON. Se valida y, si ya lo tienes, se compara antes de guardar nada.')}
     <a class="start-card" href="#casos"><span class="sc-ic">${icon('book', 22)}</span><b>Abrir un caso de ejemplo</b><span>Tres organizaciones ficticias con planes en distinto estado, incluido el caso de clase TechServ.</span><em>Ver casos ${icon('arrowRight', 16)}</em></a>
   </div>
   ${own.length || demos.length ? `<section class="block"><div class="block-head"><h2>Tus proyectos</h2><span class="muted small">${plural(own.length, 'proyecto propio', 'proyectos propios')} · ${plural(demos.length, 'caso abierto', 'casos abiertos')}</span></div>
@@ -61,9 +62,10 @@ function vInicio() {
     </article>`).join('')}</div></section>` : ''}`;
 }
 
+const selDisp = (m) => `${opt('', `Según la categoría (${E.nivelD({ meta: { categoria: m.categoria } })})`, m.disponibilidad || '')}${E.NIVELES_D.slice(0, E.NIVELES_D.indexOf(E.nivelD({ meta: { categoria: m.categoria } }))).map((n) => opt(n, n, m.disponibilidad)).join('')}`;
 /* --- Asistente de nuevo proyecto --- */
 function wzInit() {
-  ui.wizard = { step: 1, nombre: '', organizacion: '', sistema: '', categoria: 'MEDIA', responsable: ws.profile.nombre ? `${ws.profile.nombre}${ws.profile.rol ? ' – ' + ws.profile.rol : ''}` : '', alcance: '',
+  ui.wizard = { step: 1, nombre: '', organizacion: '', sistema: '', categoria: 'MEDIA', disponibilidad: '', responsable: ws.profile.nombre ? `${ws.profile.nombre}${ws.profile.rol ? ' – ' + ws.profile.rol : ''}` : '', alcance: '',
     funciones: [{ nombre: '', responsable: '', rto: 4, rpo: 1, mtpd: 24, costeHora: 0 }, { nombre: '', responsable: '', rto: 24, rpo: 24, mtpd: 72, costeHora: 0 }], error: '' };
 }
 function vNuevo() {
@@ -77,8 +79,9 @@ function vNuevo() {
       <label class="fld span2">Organización *<input type="text" id="wz-org" data-wz="organizacion" value="${esc(w.organizacion)}" placeholder="p. ej. Ayuntamiento de …, Hospital …, Mi Empresa, S.L."></label>
       <label class="fld span2">Sistema o alcance *<input type="text" id="wz-sis" data-wz="sistema" value="${esc(w.sistema)}" placeholder="p. ej. Sede electrónica y gestión de expedientes"></label>
       <label class="fld">Categoría del sistema (ENS)<select id="wz-cat" data-wz="categoria">${E.CATEGORIAS.map((c) => opt(c, c, w.categoria)).join('')}</select></label>
-      <label class="fld">Responsable del análisis<input type="text" id="wz-resp" data-wz="responsable" value="${esc(w.responsable)}"></label>
-      <p class="muted small span2">${CAT_TXT[w.categoria]} Si la organización no está sujeta al ENS, elige la categoría que mejor refleje su exigencia.</p>
+      ${fld('Nivel de disponibilidad (ENS)', `<select id="wz-disp" data-wz="disponibilidad">${selDisp(w)}</select>`, '', 'dispo')}
+      <label class="fld span2">Responsable del análisis<input type="text" id="wz-resp" data-wz="responsable" value="${esc(w.responsable)}"></label>
+      <p class="muted small span2">${CAT_TXT[E.nivelD({ meta: w })]} Si la organización no está sujeta al ENS, elige la categoría que mejor refleje su exigencia.</p>
       <label class="fld span2">Alcance del análisis<textarea id="wz-alc" data-wz="alcance" placeholder="Servicios, sedes y periodo que cubre el análisis">${esc(w.alcance)}</textarea></label></div>`;
   } else if (w.step === 2) {
     body = `<p class="muted">Funciones de negocio que sostiene el sistema. Para cada una, el tiempo máximo hasta recuperarla (RTO), la pérdida de datos tolerable (RPO) y el tiempo a partir del cual el daño es inaceptable (MTPD). Después podrás valorar el impacto en el tiempo y las dependencias.</p>
@@ -91,7 +94,7 @@ function vNuevo() {
       <div class="row"><button type="button" class="btn sm" data-act="wz-add">${icon('plus', 16)}Añadir función</button></div>
       <div class="note">${icon('info', 16)}<p><b>Regla:</b> el RTO debe ser menor que el MTPD. El RPO es independiente: mide datos perdidos, no tiempo sin servicio.</p></div>`;
   } else {
-    const exig = E.estadoEns({ meta: { categoria: w.categoria } }, []);
+    const exig = E.estadoEns({ meta: w }, []);
     body = `<div class="grid g2">
       <div class="card soft summary">
         <div class="row">${catPill(w.categoria)}<b>${esc(w.organizacion || 'Tu organización')}</b></div>
@@ -152,7 +155,7 @@ function vAjustes() {
     <section class="card"><h3>Datos y privacidad</h3>
       <p class="muted small" style="margin:4px 0 8px">KAIROS no tiene servidor ni hace peticiones de red. Los proyectos, el perfil y los ajustes se guardan solo en el almacenamiento local de este navegador; si se borran los datos del sitio, se pierden.</p>
       <p class="muted small" style="margin:0 0 8px">Se guardan sin cifrar. Cualquier página del mismo origen puede leerlos: todos los HTML abiertos desde el disco (file://) y todos los proyectos publicados en heindall92.github.io. Con datos reales de una organización, usa el fichero descargado en un equipo y perfil de navegador propios, y borra los datos al terminar.</p>
-      ${setRow('Copia de seguridad', 'Perfil, ajustes y todos los proyectos en un único fichero JSON.', `<div class="row"><button type="button" class="btn sm" data-act="backup">${icon('download', 15)}Descargar</button><button type="button" class="btn sm" data-act="restore">${icon('upload', 15)}Restaurar</button></div>`)}
+      ${setRow('Copia de seguridad', 'Perfil, ajustes y todos los proyectos en un único fichero JSON. Al restaurar se compara antes con lo que tienes.', `<div class="row"><button type="button" class="btn sm" data-act="backup">${icon('download', 15)}Descargar</button><button type="button" class="btn sm" data-act="restore">${icon('upload', 15)}Restaurar</button></div>`)}
       ${setRow('Borrar todos los datos', 'Elimina perfil, ajustes y proyectos de este navegador.', conf ? `<div class="row"><button type="button" class="btn sm danger-solid" data-act="wipe">Sí, borrar todo</button><button type="button" class="btn sm" data-act="confirm-no">Cancelar</button></div>` : `<button type="button" class="btn sm danger" data-act="ask" data-what="wipe">${icon('trash', 15)}Borrar…</button>`)}
     </section>
   </div>`;
@@ -171,20 +174,23 @@ const GLOSARIO = [
   ['Hot, warm y cold standby', 'Estrategias de recuperación: réplica activa con conmutación automática (minutos), réplica periódica con conmutación semiautomática (horas) y restauración manual desde copia (un día o más).'],
   ['Regla 3-2-1', 'Tres copias de los datos, en dos soportes distintos y una fuera de la sede. Hoy se completa con una copia inmutable o desconectada frente al ransomware.'],
   ['Ejercicio de mesa', 'Prueba en la que el equipo recorre un escenario sin ejecutar acciones técnicas. Detecta roles confusos y decisiones sin dueño.'],
-  ['Sitio alternativo', 'Instalación donde se recuperan los servicios si la principal no está disponible. El ENS lo exige, o medios alternativos equivalentes, en categoría ALTA (op.cont.4).'],
+  ['Sitio alternativo', 'Instalación donde se recuperan los servicios si la principal no está disponible. El ENS lo exige, o medios alternativos equivalentes, con disponibilidad ALTA (op.cont.4).'],
   ['NC mayor / NC menor', 'No conformidades. La mayor compromete un requisito; la menor es un incumplimiento puntual. La observación es una oportunidad de mejora.']
 ];
 const FAQ = [
-  ['¿En qué se diferencia de la plantilla de BIA y BCP?', 'La plantilla recoge los datos; KAIROS además calcula. Recorre las dependencias para saber cuándo vuelve cada función, compara el RPO con la frecuencia real de las copias, comprueba que el plan se activa antes de que venza el RTO y que el sitio alternativo llega a tiempo, y revisa todo con 29 reglas.'],
+  ['¿En qué se diferencia de la plantilla de BIA y BCP?', 'La plantilla recoge los datos; KAIROS además calcula. Recorre las dependencias para saber cuándo vuelve cada función, compara el RPO con la frecuencia real de las copias, comprueba que el plan se activa antes de que venza el RTO y que el sitio alternativo llega a tiempo, y revisa todo con 30 reglas.'],
   ['¿Por qué no se exige que el RPO sea menor que el RTO?', 'Porque miden cosas distintas: el RTO es tiempo sin servicio y el RPO, datos perdidos. Una función puede tolerar 24 h de parada y ninguna pérdida de datos (RPO 0, RTO 24 h). Lo que sí se exige es RTO menor que MTPD.'],
   ['¿Cómo se calcula el RTO alcanzable?', 'Cada activo empieza a recuperarse cuando terminan aquellos de los que depende, y tarda lo que indica su procedimiento o, si no consta, lo típico de su estrategia. Una función vuelve cuando terminan sus activos, las funciones de las que depende y el plazo comprometido por sus proveedores.'],
   ['¿Qué activos cuentan para el RPO?', 'Solo los marcados como «guarda datos de la función». Las copias de configuración de red o del directorio no determinan la pérdida de datos de negocio.'],
+  ['¿Por qué una función sale «Sin confirmar»?', 'Porque falta un dato para afirmar que llega: no tiene dependencias, depende de un proveedor sin plazo o hay un círculo de dependencias. Antes de la versión 1.2.0 esas funciones contaban como «a tiempo».'],
+  ['¿Qué hace el simulador?', 'Calcula qué funciones caen y cuándo vuelven si falla solo una parte: un ransomware, la sede, un activo o un proveedor. También busca un conjunto mínimo de cambios para cumplir los RTO. Usa los datos de tu proyecto y enseña los supuestos de cada escenario.'],
   ['¿Dónde se guardan mis datos?', 'Solo en este navegador. No hay servidor ni cuentas. Usa Ajustes → Copia de seguridad para llevarte tus proyectos a otro equipo.'],
-  ['¿Sirve para organizaciones fuera del ENS?', 'Sí. Las reglas de ISO 22301 e ISO/IEC 27001 aplican igual; la categoría solo modula qué se exige de op.cont.2 a op.cont.4.']
+  ['¿Sirve para organizaciones fuera del ENS?', 'Sí. Las reglas de ISO 22301 e ISO/IEC 27001 aplican igual; el nivel de disponibilidad solo decide qué medidas op.cont del ENS se exigen.']
 ];
 /* Herramientas GRC del autor: el mismo bloque en Rosetta, ENS Compliance Studio, KAIROS, CTEM-Nexus y ARGOS.
  * Todas comparten el sobre de intercambio «yrd-ecosistema». Sin web publicada: solo enlace al código. */
 const SUITE = [
+  ['atlas', 'Atlas GRC', 'Aprender la ISO/IEC 27001 desde cero: lecciones, prácticas, simulacros CertiProf y la ciudad de Albatrel que crece contigo.', 'https://heindall92.github.io/atlas-grc/', 'https://github.com/heindall92/atlas-grc'],
   ['argos', 'ARGOS', 'Laboratorio de práctica GRC: rutas, máquinas con flags y simulacros cronometrados de ENS, ISO/IEC 27001 y continuidad, con rangos y logros.', 'https://heindall92.github.io/argos-grc/', 'https://github.com/heindall92/argos-grc'],
   ['rosetta', 'Rosetta', 'Mapa multinorma: 15 normas y leyes de la UE, EE. UU. y Latinoamérica sobre 152 controles unificados, con equivalencias ENS ↔ ISO alineadas con la CCN-STIC 825.', 'https://heindall92.github.io/rosetta_multinorma/', 'https://github.com/heindall92/rosetta_multinorma'],
   ['ens', 'ENS Compliance Studio', 'Categorización del sistema, análisis de riesgos MAGERIT, Declaración de Aplicabilidad y preauditoría del ENS.', 'https://heindall92.github.io/grc_ens_compliance_studio/app/dist/ens-compliance-studio.html', 'https://github.com/heindall92/grc_ens_compliance_studio'],
@@ -196,7 +202,7 @@ const SUITE = [
 ];
 function suiteGrc() {
   const ext = (h, l, ic) => `<a class="btn sm" href="${h}" target="_blank" rel="noopener noreferrer">${icon(ic, 14)}${l}</a>`;
-  return `<section class="suite" aria-labelledby="suite-h"><h3 id="suite-h">Herramientas GRC del autor</h3><p class="muted small">Se complementan y comparten un formato de intercambio: ARGOS te entrena, Rosetta traduce entre marcos, ENS Compliance Studio prepara la conformidad con el ENS, KAIROS cubre la continuidad, CTEM-Nexus mide la exposición técnica, ENS AD Auditor revisa el directorio, MCP-Shield audita los asistentes de IA y Norvik gobierna el conjunto.</p>
+  return `<section class="suite" aria-labelledby="suite-h"><h3 id="suite-h">Herramientas GRC del autor</h3><p class="muted small">Se complementan y comparten un formato de intercambio: Atlas te enseña la norma, ARGOS te entrena, Rosetta traduce entre marcos, ENS Compliance Studio prepara la conformidad con el ENS, KAIROS cubre la continuidad, CTEM-Nexus mide la exposición técnica, ENS AD Auditor revisa el directorio, MCP-Shield audita los asistentes de IA y Norvik gobierna el conjunto.</p>
     <div class="suite-grid">${SUITE.map(([id, n, d, app, repo]) => `<article class="suite-card${id === 'kairos' ? ' here' : ''}"><div class="suite-hd"><b>${n}</b>${id === 'kairos' ? '<span class="badge accent">Estás aquí</span>' : ''}</div><p>${d}</p>
       <div class="row">${id === 'kairos' || !app ? ext(repo, 'Código', 'external') : ext(app, 'Abrir la app', 'arrowRight') + ext(repo, 'Código', 'external')}</div></article>`).join('')}</div></section>`;
 }
@@ -205,7 +211,7 @@ function vAyuda() {
   let body = '';
   const t = ui.helpTab;
   if (t === 'inicio') {
-    const pasos = [['Crea o abre un proyecto', 'Empieza con tus datos, importa un proyecto o abre uno de los casos de ejemplo.', 'inicio'], ['Valora las funciones', 'Impacto a 1 h, 4 h, 24 h, 72 h y 7 días; RTO, RPO, MTPD y coste por hora. La criticidad y el MTPD que admite la matriz se calculan solos.', 'funciones'], ['Mapea las dependencias', 'Activos TIC, otras funciones y proveedores con su plazo comprometido.', 'dependencias'], ['Define la recuperación', 'Estrategia, tiempo y procedimiento de cada activo. El orden y la ruta crítica salen del mapa.', 'recuperacion'], ['Revisa las copias', 'Frecuencia, ubicación, cifrado y última restauración.', 'copias'], ['Prepara la crisis', 'Equipo con suplentes, criterio de activación, comunicación y sitio alternativo.', 'crisis'], ['Prueba y corrige', 'Registra los ejercicios con el RTO y el RPO medidos y atiende la preauditoría.', 'preauditoria']];
+    const pasos = [['Crea o abre un proyecto', 'Empieza con tus datos, importa un proyecto o abre uno de los casos de ejemplo.', 'inicio'], ['Valora las funciones', 'Impacto a 1 h, 4 h, 24 h, 72 h y 7 días; RTO, RPO, MTPD y coste por hora. La criticidad y el MTPD que admite la matriz se calculan solos.', 'funciones'], ['Mapea las dependencias', 'Activos TIC, otras funciones y proveedores con su plazo comprometido.', 'dependencias'], ['Define la recuperación', 'Estrategia, tiempo y procedimiento de cada activo. El orden y la ruta crítica salen del mapa.', 'recuperacion'], ['Revisa las copias', 'Frecuencia, ubicación, cifrado y última restauración.', 'copias'], ['Prepara la crisis', 'Equipo con suplentes, criterio de activación, comunicación y sitio alternativo.', 'crisis'], ['Simula una caída', 'Ransomware, pérdida de la sede o fallo de un proveedor: qué vuelve, qué no y qué cambiar.', 'simulador'], ['Prueba y corrige', 'Registra los ejercicios con el RTO y el RPO medidos y atiende la preauditoría.', 'preauditoria']];
     body = `<ol class="steps">${pasos.map(([h, p, v], i) => `<li><span class="step-n">${i + 1}</span><div><b>${h}</b><p>${p}</p></div>${state || v === 'inicio' ? `<button type="button" class="btn sm ghost" data-act="nav" data-view="${v}">Ir${icon('arrowRight', 15)}</button>` : ''}</li>`).join('')}</ol>`;
   } else if (t === 'metodo') {
     body = `<div class="flow" role="img" aria-label="Del impacto al plan: funciones, dependencias, recuperación y verificación">
@@ -219,13 +225,13 @@ function vAyuda() {
       <div class="card soft"><h4>RTO alcanzable</h4><p class="small">Cada activo empieza cuando terminan sus dependencias y tarda lo que su procedimiento (o su estrategia: hot 15 min, warm y nube 4 h, cold 24 h). La función vuelve cuando terminan sus activos, las funciones de las que depende y el plazo de sus proveedores.</p></div>
       <div class="card soft"><h4>Exposición económica</h4><p class="small">Horas por encima del RTO × coste por hora. Mide lo que cuesta, en cada incidente, no llegar al objetivo con las estrategias actuales.</p></div></div>`;
   } else if (t === 'glosario') {
-    const q = ui.glosarioQ.toLowerCase();
-    const items = GLOSARIO.filter(([a, b]) => !q || (a + ' ' + b + ' ' + tr(a) + ' ' + tr(b)).toLowerCase().includes(q));
+    const q = norm(ui.glosarioQ);
+    const items = GLOSARIO.filter(([a, b]) => !q || norm(a + ' ' + b + ' ' + tr(a) + ' ' + tr(b)).includes(q));
     body = `<input type="search" id="glo-q" aria-label="Buscar un término" value="${esc(ui.glosarioQ)}" placeholder="Buscar un término…" class="w-full" style="margin-bottom:14px"><dl class="glossary">${items.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('') || '<p class="muted">Sin resultados.</p>'}</dl>`;
   } else if (t === 'reglas') {
     body = `<div class="table-wrap"><table class="tbl"><thead><tr><th>Regla</th><th>Qué comprueba</th><th>Referencia</th>${state ? '<th class="c">En este proyecto</th>' : ''}</tr></thead><tbody>${E.REGLAS.map(([id, d, ref]) => `<tr><td><code>${id}</code></td><td>${esc(d)}</td><td class="small">${esc(ref)}</td>${state ? `<td class="c num">${calc.checks.filter((f) => f.id === id).length}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
   } else if (t === 'atajos') {
-    const k = [['Ctrl / ⌘ + K', 'Buscar y ejecutar comandos'], ['↑ ↓ · Enter', 'Moverse y abrir en el buscador'], ['Esc', 'Cerrar buscador, menús y diálogos'], ['?', 'Abrir la ayuda'], ['G y luego P', 'Ir al panel'], ['G y luego F', 'Ir a funciones'], ['G y luego D', 'Ir a dependencias'], ['G y luego R', 'Ir a recuperación'], ['G y luego T', 'Ir a pruebas'], ['G y luego A', 'Ir a la preauditoría']];
+    const k = [['Ctrl / ⌘ + K', 'Buscar y ejecutar comandos'], ['↑ ↓ · Enter', 'Moverse y abrir en el buscador'], ['Esc', 'Cerrar buscador, menús y diálogos'], ['Ctrl / ⌘ + Z', 'Deshacer el último borrado o importación'], ['?', 'Abrir la ayuda'], ['G y luego P', 'Ir al panel'], ['G y luego F', 'Ir a funciones'], ['G y luego D', 'Ir a dependencias'], ['G y luego R', 'Ir a recuperación'], ['G y luego S', 'Ir al simulador'], ['G y luego T', 'Ir a pruebas'], ['G y luego G', 'Ir a la agenda'], ['G y luego A', 'Ir a la preauditoría']];
     body = `<div class="kbd-list">${k.map(([a, b]) => `<div><span>${a.split(' ').map((x) => /^[+·yluego]+$/.test(x) ? `<em>${x}</em>` : `<kbd>${esc(x)}</kbd>`).join(' ')}</span><p>${b}</p></div>`).join('')}</div>`;
   } else if (t === 'faq') {
     body = `<div class="faq">${FAQ.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('')}</div>`;

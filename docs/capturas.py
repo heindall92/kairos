@@ -3,7 +3,9 @@
 Uso:  python3 docs/capturas.py      (requiere playwright; usa dist/index.html)
 Fecha fija para que los casos de ejemplo den siempre el mismo resultado y espera a que termine la animación del Reloj.
 """
+import json
 import pathlib
+import tempfile
 
 from playwright.sync_api import sync_playwright
 
@@ -22,6 +24,10 @@ TOMAS = [  # (fichero, vista, preparación, ancho, alto, esquema)
     ("recuperacion", "recuperacion", None, 1440, 900, "light"),
     ("crisis", "crisis", None, 1440, 1000, "light"),
     ("preauditoria", "preauditoria", None, 1440, 1000, "light"),
+    ("simulador", "simulador", None, 1440, 1420, "light"),
+    ("mejoras", "simulador", "mejoras", 1440, 1100, "light"),
+    ("agenda", "agenda", None, 1440, 1100, "light"),
+    ("importar", "importar", "importar", 1440, 620, "light"),
     ("movil", "panel", None, 390, 844, "dark"),
 ]
 
@@ -34,7 +40,18 @@ with sync_playwright() as p:
         page.goto(APP); page.wait_for_selector("#view h1")
         page.evaluate(f"{K}.ws.profile.nombre = 'Yoandy Ramírez Delgado'; {K}.ws.profile.rol = 'Consultor/a GRC'; {K}.ws.onboarded = true; {K}.openCase('techserv')")
         page.evaluate(f"{K}.go('{vista}')")
-        if abrir:
+        if abrir == "mejoras":
+            page.click('[data-tab="mejoras"]')
+        elif abrir == "importar":  # el mismo proyecto dos veces, con cambios: aparece la comparación
+            st = page.evaluate(f"JSON.parse(JSON.stringify({K}.state))"); st.pop("caseId", None); st["meta"]["nombre"] = "Sede electrónica 2026"
+            f = pathlib.Path(tempfile.mkdtemp()) / "proyecto.json"
+            for _ in range(2):
+                f.write_text(json.dumps(st), encoding="utf-8"); page.evaluate(f"{K}.go('importar')")
+                with page.expect_file_chooser() as fc:
+                    page.click('#view [data-act="import-json"]')
+                fc.value.set_files(str(f)); page.wait_for_timeout(200)
+                st["funciones"][0]["rto"] = 4; st["funciones"] = st["funciones"][:5]; st["proveedores"][0]["slaHoras"] = 2
+        elif abrir:
             page.click(f'[data-act="f-toggle"][data-id="{abrir}"]')
         page.evaluate("document.getElementById('toast').hidden = true")
         page.mouse.move(w - 5, h - 5); page.wait_for_timeout(1900)

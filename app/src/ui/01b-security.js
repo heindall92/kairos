@@ -27,7 +27,7 @@ function sanitizeState(raw) {
   const st = { version: 1 };
   if (CASE_IDS.includes(r.caseId)) st.caseId = r.caseId;
   const m = isObj(r.meta) ? r.meta : {};
-  st.meta = { nombre: s(m.nombre, 200), organizacion: s(m.organizacion, 200), sistema: s(m.sistema, 300), categoria: oneOf(m.categoria, E.CATEGORIAS, 'MEDIA'), responsable: s(m.responsable, 200), alcance: s(m.alcance, 3000) };
+  st.meta = { nombre: s(m.nombre, 200), organizacion: s(m.organizacion, 200), sistema: s(m.sistema, 300), categoria: oneOf(m.categoria, E.CATEGORIAS, 'MEDIA'), disponibilidad: oneOf(m.disponibilidad, E.NIVELES_D, ''), responsable: s(m.responsable, 200), alcance: s(m.alcance, 3000) };
 
   const aIds = new Set(); const pIds = new Set(); const fIds = new Set();
   const activos = arr(r.activos, 300).filter((a) => isObj(a) && idOk(a.id) && !aIds.has(a.id) && aIds.add(a.id));
@@ -67,6 +67,9 @@ function sanitizeState(raw) {
     historial: arr(rv.historial, 100).filter(isObj).map((h) => ({ version: s(h.version, 20), fecha: dateOk(h.fecha), motivo: s(h.motivo, 500), responsable: s(h.responsable, 200), aprobado: s(h.aprobado, 200) })) };
   st.acciones = {};
   for (const [k, a] of safeEntries(r.acciones, 2000)) if (isObj(a) && k.length <= 200) st.acciones[k] = { estado: oneOf(a.estado, ['Pendiente', 'En curso', 'Hecha'], 'Pendiente'), responsable: s(a.responsable, 200), fecha: dateOk(a.fecha) };
+  // Fechas planificadas de la agenda: clave de la tarea, fecha y ciclo al que pertenece
+  st.agenda = {};
+  for (const [k, a] of safeEntries(r.agenda, 1000)) if (isObj(a) && /^(rest|ejer):[A-Za-z0-9._-]{1,30}$|^rev$/.test(k) && dateOk(a.fecha)) st.agenda[k] = { fecha: a.fecha, base: a.base === 'nunca' ? 'nunca' : dateOk(a.base) };
   st.historial = arr(r.historial, 60).filter((h) => isObj(h) && dateOk(h.fecha)).map((h) => ({ fecha: h.fecha, preparacion: num(h.preparacion, 0, 1, 0), ncMayor: Math.round(num(h.ncMayor, 0, 9999, 0)), ncMenor: Math.round(num(h.ncMenor, 0, 9999, 0)), exposicion: num(h.exposicion, 0, 1e12, 0) }));
   // Exposición técnica importada de CTEM-Nexus (sobre «yrd-ecosistema»): se vuelve a sanear en cada carga
   const ctem = isObj(r.ctem) ? E.desdeCtem(r.ctem) : null;

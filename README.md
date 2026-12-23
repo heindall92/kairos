@@ -23,7 +23,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/cifras-dark.svg">
-    <img src="docs/assets/readme/cifras-light.svg" alt="Matriz de impacto 5 × 4, 29 reglas de preauditoría, 3 casos de ejemplo, 0 peticiones de red" width="100%">
+    <img src="docs/assets/readme/cifras-light.svg" alt="Matriz de impacto 5 × 4, 30 reglas de preauditoría, 3 casos de ejemplo, 0 peticiones de red" width="100%">
   </picture>
 </p>
 
@@ -37,7 +37,7 @@ Una plantilla de BIA y BCP recoge datos: funciones, RTO, RPO, MTPD, activos, cop
 - **Cuándo vuelve cada función.** Recorre la cadena de dependencias: activos TIC, otras funciones y proveedores.
 - **Si las copias cumplen el RPO.** Compara la pérdida de datos tolerable con la frecuencia real de las copias.
 - **Cuánto cuesta no llegar.** Calcula la exposición económica de cada incidente.
-- **Qué falta antes de la auditoría.** Revisa el plan con 29 reglas de ISO 22301, ISO/IEC 27001 y del ENS.
+- **Qué falta antes de la auditoría.** Revisa el plan con 30 reglas de ISO 22301, ISO/IEC 27001 y del ENS.
 
 Καιρός es, en griego, el momento oportuno: no cuánto tiempo pasa, sino si llegas a tiempo.
 
@@ -67,8 +67,8 @@ Es un único fichero HTML. Funciona sin conexión, no tiene servidor y no hace n
         <img src="docs/assets/stack/ruta.svg" height="52" alt="Ruta crítica">
         <img src="docs/assets/stack/rpo.svg" height="52" alt="RPO">
         <img src="docs/assets/stack/crisis.svg" height="52" alt="Crisis">
-        <img src="docs/assets/stack/reglas.svg" height="52" alt="29 reglas"><br>
-        <sub><code>impacto 5 × 4 · MTPD · ruta crítica · RPO · exposición · 29 reglas</code></sub>
+        <img src="docs/assets/stack/reglas.svg" height="52" alt="30 reglas"><br>
+        <sub><code>impacto 5 × 4 · MTPD · ruta crítica · RPO · exposición · 30 reglas</code></sub>
       </td>
     </tr>
     <tr>
@@ -83,7 +83,7 @@ Es un único fichero HTML. Funciona sin conexión, no tiene servidor y no hace n
         <img src="docs/assets/stack/pruebas.svg" height="52" alt="node:test">
         <img src="docs/assets/stack/playwright.svg" height="52" alt="Playwright">
         <img src="docs/assets/stack/axe.svg" height="52" alt="axe-core"><br>
-        <sub><code>node:test 18 · Playwright 102 · axe-core 0 infracciones</code></sub>
+        <sub><code>node:test 26 · Playwright 161 · axe-core 0 infracciones</code></sub>
       </td>
     </tr>
     <tr>
@@ -103,7 +103,7 @@ Es un único fichero HTML. Funciona sin conexión, no tiene servidor y no hace n
   </tbody>
   <tfoot>
     <tr>
-      <td colspan="2"><code>version: 1.1.1&nbsp;&nbsp;·&nbsp;&nbsp;pruebas: 120 ok&nbsp;&nbsp;·&nbsp;&nbsp;licencia: GPLv2</code></td>
+      <td colspan="2"><code>version: 1.2.0&nbsp;&nbsp;·&nbsp;&nbsp;pruebas: 187 ok&nbsp;&nbsp;·&nbsp;&nbsp;licencia: GPLv2</code></td>
     </tr>
   </tfoot>
 </table>
@@ -143,8 +143,10 @@ KAIROS nace de la plantilla formativa de BIA y BCP del módulo de Gobierno, Ries
 | Lista de activos y copias | **Secuencia de recuperación** en orden topológico (Gantt) y **RPO alcanzable** con los activos que guardan datos. |
 | «RPO < RTO < MAD» | Se exige RTO < MTPD. El RPO es independiente: mide datos perdidos, no tiempo sin servicio. Una función puede tolerar 24 h parada y ninguna pérdida de datos. |
 | Equipo y escalado | Comprueba suplentes, que el umbral de activación llegue antes que el RTO más exigente y que el canal secundario no dependa de los sistemas. |
-| Pruebas registradas | RTO y RPO medidos frente a los objetivos, acciones correctivas y calendario de las próximas pruebas. |
-| — | **Preauditoría** con 29 reglas y estado de op.cont.1–4 según la categoría del ENS. |
+| Pruebas registradas | RTO y RPO medidos frente a los objetivos, acciones correctivas y siguiente fecha de cada una. |
+| — | **Preauditoría** con 30 reglas y estado de op.cont.1–4 según el nivel de disponibilidad del ENS. |
+| — | **Simulador** de caídas (ransomware, sede, activo, proveedor) y búsqueda de los cambios mínimos para llegar a tiempo. |
+| — | **Agenda** con lo que toca y lo vencido, exportable al calendario (.ics). |
 
 ## Ecosistema: continuidad y exposición técnica
 
@@ -168,8 +170,10 @@ El proyecto se recorre en tres fases, las mismas de la navegación:
    - Estrategia, tiempo y procedimiento de recuperación de cada activo.
    - Copias de seguridad.
    - Equipo de crisis, activación, comunicación y sitio alternativo.
+   - Simulador: qué cae, qué vuelve y qué cambiar.
 3. **Verificar.**
    - Pruebas con RTO y RPO medidos.
+   - Agenda de restauraciones, ejercicios, revisión y acciones.
    - Preauditoría con lista de comprobación y revisión.
    - Entregables: plan de continuidad, informe, Excel, plan de acción y proyecto.
 
@@ -201,12 +205,17 @@ mindmap
         Equipo y suplentes
         Activación y escalado
         Sitio alternativo
+      Simulador
+        Ransomware, sede, activo, proveedor
+        Cambios mínimos
     Verificar
       Pruebas
         RTO y RPO medidos
-        Próximas pruebas
+      Agenda
+        Vencido y próximo
+        Calendario .ics
       Preauditoría
-        29 reglas
+        30 reglas
         ENS op.cont.1–4
       Exportar
         Plan de continuidad
@@ -223,7 +232,9 @@ mindmap
 | Planificar | **Recuperación** | Secuencia de recuperación desde el inicio del incidente y procedimiento de cada activo. |
 | Planificar | **Copias de seguridad** | Frecuencia frente al RPO, retención, fuera de sede, cifrado, inmutable y última restauración. |
 | Planificar | **Gestión de crisis** | Equipo con suplentes, umbral de activación con línea de escalado, comunicación y sitio alternativo. |
-| Verificar | **Pruebas** | Ejercicios registrados, resultados frente a objetivos y próximas pruebas. |
+| Planificar | **Simulador** | ¿Qué pasa si entra un ransomware, se pierde la sede o cae un proveedor? ¿Qué es lo mínimo que hay que cambiar para llegar a tiempo? |
+| Verificar | **Pruebas** | Ejercicios registrados, resultados frente a objetivos y lo próximo. |
+| Verificar | **Agenda** | Qué está vencido, qué toca y cuándo; se planifica y se lleva al calendario. |
 | Verificar | **Preauditoría** | Incidencias por severidad con su acción, lista de comprobación y revisión y aprobación. |
 | Verificar | **Exportar** | Plan de continuidad, libro Excel, informe, plan de acción y proyecto. |
 
@@ -240,7 +251,15 @@ mindmap
   </tr>
   <tr>
     <td><img src="docs/img/readme/crisis.png" alt="Gestión de crisis con línea de escalado"/><br><sub><b>Gestión de crisis.</b> El plan se activa a tiempo o no.</sub></td>
-    <td><img src="docs/img/readme/preauditoria.png" alt="Preauditoría con 14 NC mayores"/><br><sub><b>Preauditoría.</b> 29 reglas, severidad y acción.</sub></td>
+    <td><img src="docs/img/readme/preauditoria.png" alt="Preauditoría con 14 NC mayores"/><br><sub><b>Preauditoría.</b> 30 reglas, severidad y acción.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/readme/simulador.png" alt="Simulación de ransomware en TechServ: tres funciones sin vuelta demostrable"/><br><sub><b>Simulador.</b> Un ransomware en TechServ: tres funciones sin vuelta demostrable.</sub></td>
+    <td><img src="docs/img/readme/mejoras.png" alt="Plan mínimo de mejoras con el antes y el después"/><br><sub><b>Mejoras.</b> Un solo cambio baja la exposición de 210.950 € a 15.200 €.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/readme/agenda.png" alt="Agenda con calendario y tareas vencidas"/><br><sub><b>Agenda.</b> Lo vencido, lo próximo y su .ics.</sub></td>
+    <td><img src="docs/img/readme/importar.png" alt="Comparación de un proyecto importado con el que ya existe"/><br><sub><b>Importar.</b> Se compara antes de guardar, y se puede deshacer.</sub></td>
   </tr>
   <tr>
     <td><img src="docs/img/readme/panel-dark.png" alt="Panel en tema oscuro"/><br><sub><b>Tema oscuro.</b> Negro puro y verde eléctrico.</sub></td>
@@ -274,16 +293,31 @@ Una función vuelve cuando terminan:
 
 El elemento que más tarda **marca el ritmo**: mejorar cualquier otro no adelanta la vuelta. Las dependencias circulares se detectan y se informan (DEP-02).
 
+**Cuando falta un dato, no se da por bueno.** Una función sin dependencias, con un proveedor sin plazo o dentro de un círculo sale «Sin confirmar» y no cuenta como «a tiempo». Si con lo que sí se sabe ya llega tarde, sale como tarde.
+
 **RPO alcanzable.** Es la mayor frecuencia de copia entre los activos que guardan datos de la función. Una frecuencia 0 equivale a réplica síncrona. Un activo con datos y sin copia deja el RPO sin cumplir. Las copias de configuración (red, directorio) no cuentan para la pérdida de datos de negocio.
 
 **Exposición económica.** Horas por encima del RTO multiplicadas por el coste por hora de la función, por cada incidente.
 
-**Preauditoría.** 29 reglas en ocho familias:
+**Simulador.** Recalcula la recuperación con solo una parte caída y con las reglas de cada incidente:
+
+| Incidente | Qué se supone |
+|---|---|
+| Caída total | Todo falla a la vez: es el supuesto del panel. |
+| Ransomware | Las réplicas hot y warm también se cifran. Se restaura desde copia (24 h como mínimo) y solo valen las inmutables o desconectadas. |
+| Pérdida de la sede | Lo que se restaura en frío necesita copia fuera de la sede y un sitio alternativo ya activo. |
+| Fallo de un activo o caída de un proveedor | Solo cae lo elegido y lo que depende de ello. |
+
+Si el proyecto tiene umbral de activación, lo que no conmuta solo empieza a recuperarse cuando se activa el plan. Lo que no tiene vuelta demostrable se dice así, con su motivo, y su coste no se suma. En **Mejoras** se busca un plan sin nada de sobra: consigue lo mismo que pasar todos los activos a hot standby y, si se quita cualquier cambio, alguna función empeora.
+
+**Agenda.** La siguiente fecha sale de la última restauración (30 o 90 días), del último ejercicio de cada función crítica (365 días), de la próxima revisión y del plan de acción. Una prueba planificada o con fecha futura no cuenta como evidencia.
+
+**Preauditoría.** 30 reglas en ocho familias:
 
 | Familia | Reglas | Qué revisa |
 |---|---|---|
 | BIA | 5 | objetivos de recuperación, RTO < MTPD, MTPD frente a la matriz, impacto valorado y responsable |
-| DEP | 4 | dependencias más lentas que la función, ciclos, plazos de proveedores y su continuidad verificada |
+| DEP | 5 | funciones sin dependencias identificadas, dependencias más lentas que la función, ciclos, plazos de proveedores y su continuidad verificada |
 | DRP | 3 | RTO alcanzable, estrategia y procedimiento |
 | BCK | 5 | RPO, restauración probada (30 días en datos de funciones críticas, 90 en el resto), fuera de sede, cifrado e inmutable |
 | BCP | 5 | suplentes, activación, comunicación y sitio alternativo |
@@ -291,7 +325,18 @@ El elemento que más tarda **marca el ritmo**: mejorar cualquier otro no adelant
 | REV | 2 | revisión y aprobación |
 | CTM | 1 | activo de una función crítica con riesgo de interrupción alto según CTEM-Nexus (solo si se ha importado su exposición) |
 
-Las reglas generan NC mayores, NC menores u observaciones según la criticidad y la categoría del ENS, que fija qué se exige de op.cont.1 a op.cont.4.
+Las reglas generan NC mayores, NC menores u observaciones según la criticidad de la función.
+
+**Qué exige el ENS.** Las medidas op.cont dependen del nivel de la dimensión de **disponibilidad**, no de la categoría del sistema (RD 311/2022, [anexo II](https://www.boe.es/buscar/act.php?id=BOE-A-2022-7191)):
+
+| Medida | Bajo | Medio | Alto |
+|---|---|---|---|
+| op.cont.1 Análisis de impacto | no aplica | aplica | aplica |
+| op.cont.2 Plan de continuidad | no aplica | no aplica | aplica |
+| op.cont.3 Pruebas periódicas | no aplica | no aplica | aplica |
+| op.cont.4 Medios alternativos | no aplica | no aplica | aplica |
+
+El nivel se elige en el asistente o en **Panel → Datos del proyecto**. Si no se indica, se toma el máximo que admite la categoría.
 
 **Lo que encuentra en el caso de clase (TechServ).** La sede electrónica (F-01) tiene un RTO de 2 h y vuelve a las 25,75 h. Depende de la gestión de expedientes (F-03), cuyo gestor documental se restaura en frío en 24 h. Bajar ese activo a 4 h adelanta ambas funciones a 5,75 h y reduce la exposición de 210.950 € a 30.950 € por incidente. La prueba E2E lo comprueba.
 
@@ -314,7 +359,7 @@ node --test tests/engine.test.js  # motor de cálculo
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt && python -m playwright install chromium
-./run_tests.sh                    # build, motor, end-to-end y accesibilidad
+./run_tests.sh                    # build, motor, end-to-end y accesibilidad (en paralelo, ~1 min)
 ```
 
 **Capturas y gráficos del README.** `python3 docs/capturas.py` regenera las capturas y `node docs/assets/generar.js` regenera la cabecera, las cifras y los mosaicos.
@@ -323,8 +368,9 @@ pip install -r requirements.txt && python -m playwright install chromium
 
 | Suite | Pruebas | Qué comprueba |
 |---|---|---|
-| Motor (`tests/engine.test.js`) | 18 | Curva de impacto, MTPD y criticidad; ruta crítica, tiempos típicos y ciclos; RTO alcanzable por activos, proveedores y funciones; RPO solo con activos de datos; RTO frente a MTPD; activación del plan; exigencias por categoría del ENS; pruebas; los hallazgos esperados de los tres casos, la integridad de las 29 reglas y el intercambio con CTEM-Nexus (sobre «bia», saneado del sobre «activos» y regla CTM-01). |
-| End-to-end (`tests/e2e_app.py`) | 102 | Primera ejecución, las tres fases y nueve vistas, colores de avatar y de acento, enlaces a las siete herramientas GRC, ecosistema con CTEM-Nexus (exportar el BIA, importar la exposición, rechazar sobres ajenos, persistencia y traducción), recálculo en vivo por la cadena de dependencias, impacto y MTPD, copias, crisis, pruebas, preauditoría, asistente, exportaciones (Markdown, CSV, JSON y Excel generado sin red), importación hostil, persistencia, buscador, atajos, inglés, tema, móvil sin desplazamiento horizontal, CSP, XSS, prototype pollution e inyección de fórmulas. |
+| Motor (`tests/engine.test.js`) | 26 | Curva de impacto, MTPD y criticidad; ruta crítica, tiempos típicos y ciclos; RTO alcanzable por activos, proveedores y funciones; RPO solo con activos de datos; RTO frente a MTPD; activación del plan; exigencias del ENS por nivel de disponibilidad; funciones sin confirmar; simulador, plan mínimo, agenda y formato .ics; pruebas; los hallazgos esperados de los tres casos, la integridad de las 30 reglas y el intercambio con CTEM-Nexus (sobre «bia», saneado del sobre «activos» y regla CTM-01). |
+| End-to-end (`tests/e2e_app.py`) | 102 | Primera ejecución, las tres fases y sus vistas, colores de avatar y de acento, enlaces a las nueve herramientas GRC, ecosistema con CTEM-Nexus (exportar el BIA, importar la exposición, rechazar sobres ajenos, persistencia y traducción), recálculo en vivo por la cadena de dependencias, impacto y MTPD, copias, crisis, pruebas, preauditoría, asistente, exportaciones (Markdown, CSV, JSON y Excel generado sin red), importación hostil, persistencia, buscador, atajos, inglés, tema, móvil sin desplazamiento horizontal, CSP, XSS, prototype pollution e inyección de fórmulas. |
+| End-to-end 1.2.0 (`tests/e2e_continuidad.py`) | 59 | Simulador y mejoras, agenda y .ics, deshacer, datos del proyecto y nivel de disponibilidad, importación con comparación y soltando el fichero, buscador sin acentos, ayudas, inglés sin textos en español y móvil. |
 | Accesibilidad (`tests/a11y_app.py`) | 0 infracciones | axe-core (WCAG 2.2 A/AA) en todas las vistas, los tres casos, filas desplegadas, menús y buscador, en claro y oscuro, a 1440 y 390 px. |
 
 Las pruebas usan una fecha fija: los casos tienen fechas de restauración y de revisión, y el resultado no debe depender del día en que se ejecutan. La [integración continua](.github/workflows/tests.yml) ejecuta todo en cada *push* y comprueba que `dist/` está al día.
@@ -349,12 +395,12 @@ kairos/
 │   ├── build.js                 Ensambla un único HTML con CSP por hashes
 │   ├── data/                    Tres casos de ejemplo (ficticios) y su expansión a proyecto
 │   ├── src/
-│   │   ├── engine.js            Motor: impacto, MTPD, ruta crítica, RPO, exposición, 29 reglas, op.cont
+│   │   ├── engine.js            Motor: impacto, MTPD, ruta crítica, RPO, exposición, 30 reglas, op.cont
 │   │   ├── index.html · styles.css
 │   │   └── ui/                  Idioma, núcleo, seguridad, iconos, shell por fases, vistas, E/S y eventos
 │   └── vendor/                  xlsx-js-style 1.2.0 (Apache-2.0)
 ├── 📦 dist/                     index.html (autónomo) · artifact/kairos.html
-├── 🧪 tests/                    engine.test.js · e2e_app.py · a11y_app.py · vendor/axe-core
+├── 🧪 tests/                    engine.test.js · e2e_app.py · e2e_continuidad.py · a11y_app.py · vendor/axe-core
 ├── 📄 docs/                     Capturas, gráficos del README y sus generadores
 └── ⚙️ .github/workflows/        tests.yml
 ```
@@ -364,6 +410,8 @@ kairos/
 - **Es una herramienta de preparación y preauditoría**: no sustituye a la auditoría formal ni al juicio de quien dirige la continuidad.
 - **El tiempo típico de cada estrategia es orientativo.** Para un resultado defendible, registra el tiempo de recuperación medido en las pruebas.
 - **Las dependencias se suman en serie**: un activo empieza cuando terminan todos los suyos. Las recuperaciones parciales o degradadas se describen en la alternativa manual de cada función, pero no se modelan.
+- **El simulador no cuenta** el análisis forense ni la limpieza tras un ataque, y supone que las réplicas están fuera de la sede. No estima lo que cuesta implantar cada mejora.
+- **Los avisos solo salen del calendario.** KAIROS no tiene servidor: para que algo avise, hay que llevar el .ics a tu calendario y volver a exportarlo cuando cambien las fechas.
 - **Los documentos se generan en español**; la interfaz está en español e inglés.
 - **Datos sin cifrar en el `localStorage` del navegador.** Con datos reales, usa la copia descargada en un equipo propio y borra los datos al terminar.
 

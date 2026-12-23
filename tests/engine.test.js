@@ -112,19 +112,23 @@ test('el plan que se activa después del RTO más exigente es una NC mayor', () 
   assert.equal(c.sev, 'NC mayor');
 });
 
-test('las exigencias dependen de la categoría del ENS', () => {
+test('op.cont depende del nivel de disponibilidad (RD 311/2022, anexo II)', () => {
   const st = base();
   st.funciones = [fn('F1', { dependencias: { activos: ['A1'], funciones: [], proveedores: [] } })];
   st.activos = [ac('A1', { tiempoRecuperacion: 1 })];
-  st.meta.categoria = 'ALTA';
-  let r = E.calcular(st, { hoy: HOY });
-  assert.ok(r.checks.some((c) => c.id === 'BCP-04'), 'ALTA exige medios alternativos');
+  const con = (categoria, disponibilidad) => { st.meta = { categoria, disponibilidad }; return E.calcular(st, { hoy: HOY }); };
+  const aplica = (r) => r.ens.map((e) => e.aplica);
+  let r = con('ALTA');
+  assert.ok(r.checks.some((c) => c.id === 'BCP-04'), 'ALTO exige medios alternativos');
   assert.ok(r.checks.some((c) => c.id === 'TST-01'));
-  assert.equal(r.ens.find((e) => e.code === 'op.cont.4').aplica, true);
-  st.meta.categoria = 'BÁSICA';
-  r = E.calcular(st, { hoy: HOY });
-  assert.ok(!r.checks.some((c) => c.id === 'BCP-04' || c.id === 'TST-01'));
-  assert.deepEqual(r.ens.map((e) => e.aplica), [true, false, false, false]);
+  assert.deepEqual(aplica(r), [true, true, true, true]);
+  r = con('MEDIA');
+  assert.deepEqual(aplica(r), [true, false, false, false], 'MEDIO solo exige op.cont.1');
+  assert.ok(!r.checks.some((c) => c.id === 'BCP-04'));
+  assert.ok(r.checks.every((c) => !/op\.cont\.[234]/.test(c.ref)), 'no se cita una medida que no se exige');
+  assert.deepEqual(aplica(con('BÁSICA')), [false, false, false, false], 'BAJO no exige ninguna');
+  assert.deepEqual(aplica(con('ALTA', 'MEDIO')), [true, false, false, false], 'manda la disponibilidad, no la categoría');
+  assert.equal(E.nivelD({ meta: { categoria: 'BÁSICA', disponibilidad: 'ALTO' } }), 'BAJO', 'la disponibilidad no puede superar la categoría');
 });
 
 test('pruebas: RTO medido peor que el objetivo y resultados sin acción', () => {
@@ -223,4 +227,114 @@ test('ecosistema: CTM-01 avisa si un activo de una función crítica tiene riesg
   assert.deepEqual(ctm.map((c) => c.ambito.split(' ')[0]).sort(), esperados);
   for (const c of ctm) { assert.equal(c.sev, 'NC menor'); assert.match(c.detalle, /CTEM-Nexus ve \d+ hallazgos? abiertos?/); }
   assert.equal(r.kpi.ncMenor, sin.kpi.ncMenor + ctm.length);
+});
+
+/* --- 1.2.0 --- */
+const dep = (activos = [], funciones = [], proveedores = []) => ({ activos, funciones, proveedores });
+const fx1 = (st, id = 'F1') => E.calcular(st, { hoy: HOY }).funciones.find((x) => x.id === id);
+
+test('sin datos para calcular, una función no cuenta como «a tiempo»', () => {
+  const st = base();
+  st.funciones = [fn('F1')];
+  let x = fx1(st);
+  assert.equal(x.rtoAlcanzable, null); assert.equal(x.cumpleRto, null); assert.equal(x.duda.tipo, 'sin-dependencias');
+  let r = E.calcular(st, { hoy: HOY });
+  assert.equal(r.kpi.cumplenRto, 0); assert.equal(r.kpi.evaluables, 1); assert.equal(r.kpi.sinCalcular, 1); assert.equal(r.kpi.preparacion, 0);
+  assert.ok(r.checks.some((c) => c.id === 'DEP-05'));
+  st.funciones = [fn('F1', { dependencias: dep(['A1', 'A2']) })];
+  st.activos = [ac('A1', { dependeDe: ['A2'], tiempoRecuperacion: 1 }), ac('A2', { dependeDe: ['A1'], tiempoRecuperacion: 1 })];
+  x = fx1(st); assert.equal(x.cumpleRto, null); assert.equal(x.duda.tipo, 'ciclo');
+  st.activos = [ac('A1', { tiempoRecuperacion: 1 })]; st.proveedores = [{ id: 'P1', nombre: 'P1', slaHoras: null }];
+  st.funciones = [fn('F1', { dependencias: dep(['A1'], [], ['P1']) }), fn('F2', { dependencias: dep([], ['F1']) })];
+  x = fx1(st); assert.equal(x.cumpleRto, null); assert.equal(x.duda.tipo, 'proveedor');
+  assert.equal(fx1(st, 'F2').duda.tipo, 'funcion', 'la duda se hereda');
+  st.activos[0].tiempoRecuperacion = 9;
+  assert.equal(fx1(st).cumpleRto, false, 'si ya llega tarde, la duda no lo salva');
+});
+
+test('una prueba futura o planificada no es evidencia; una restauración probada actualiza la copia', () => {
+  const st = base();
+  st.funciones = [fn('F1', { dependencias: dep(['A1']) })];
+  st.activos = [ac('A1', { tiempoRecuperacion: 1, datos: true, backup: { tipo: 'Diaria', frecuenciaHoras: 1, ultimaRestauracion: '2026-01-01', resultado: 'OK' } })];
+  const p = (id, fecha, resultado = 'OK') => ({ id, fecha, tipo: 'restauracion', funciones: [], activos: ['A1'], rtoReal: null, rpoReal: null, resultado, accion: '' });
+  st.pruebas = [p('T1', '2026-12-01')];
+  let r = E.calcular(st, { hoy: HOY });
+  assert.equal(r.pruebas.length, 0); assert.equal(r.planificadas.length, 1); assert.equal(r.activos[0].restauracion.fecha, '2026-01-01');
+  st.pruebas = [p('T1', '2026-09-30', 'Planificada')];
+  assert.equal(E.calcular(st, { hoy: HOY }).activos[0].restauracion.fecha, '2026-01-01', 'planificada y con la fecha pasada tampoco cuenta');
+  st.pruebas = [p('T1', '2026-09-30')];
+  r = E.calcular(st, { hoy: HOY });
+  assert.equal(r.activos[0].restauracion.fecha, '2026-09-30'); assert.equal(r.activos[0].restauracion.prueba, 'T1');
+  assert.ok(!r.checks.some((c) => c.id === 'BCK-02'));
+});
+
+test('simulador: la caída total sin activación coincide con el cálculo del panel', () => {
+  for (const id of ['techserv', 'hospital', 'ayuntamiento']) {
+    const st = caso(id); const c = E.calcular(st, { hoy: HOY });
+    const sel = E.seleccionEscenario(st, 'total');
+    const r = E.escenario(st, { tipo: 'total', ...sel, activacion: false });
+    for (const x of r.funciones) {
+      const y = c.funciones.find((f) => f.id === x.id);
+      if (y.duda) { assert.equal(x.vuelve, null); continue; } // con dudas el simulador no da hora
+      assert.ok(Math.abs(x.vuelve - y.rtoAlcanzable) < 1e-9, `${id} ${x.id}: ${x.vuelve} ≠ ${y.rtoAlcanzable}`);
+    }
+  }
+});
+
+test('simulador: ransomware y pérdida de la sede solo dan por buenas las copias que sobreviven', () => {
+  const st = base(); const copia = { tipo: 'Diaria', frecuenciaHoras: 1, offsite: true, inmutable: false };
+  st.funciones = [fn('F1', { dependencias: dep(['A1']) })];
+  st.activos = [ac('A1', { estrategia: 'hot', tiempoRecuperacion: 0.25, datos: true, backup: copia })];
+  const corre = (tipo) => E.escenario(st, { tipo, activos: ['A1'], proveedores: [], activacion: false }).funciones[0];
+  let x = corre('ransomware'); assert.equal(x.vuelve, null); assert.equal(x.motivo, 'copia-cifrable');
+  copia.inmutable = true; x = corre('ransomware');
+  assert.ok(x.vuelve >= 24, 'la réplica hot no salva de un cifrado: se restaura desde copia');
+  st.activos[0].backup = null; assert.equal(corre('ransomware').motivo, 'sin-copia');
+  st.activos[0] = ac('A1', { estrategia: 'cold', tiempoRecuperacion: 10, datos: true, backup: { ...copia, offsite: false } });
+  st.bcp.sitio = { tipo: 'warm', rtoActivacion: 2 };
+  assert.equal(corre('sede').motivo, 'copia-en-sede');
+  st.activos[0].backup.offsite = true; assert.ok(corre('sede').vuelve >= 10);
+  st.bcp.sitio = { tipo: 'ninguno' }; assert.equal(corre('sede').motivo, 'sin-sitio');
+});
+
+test('simulador: solo se ven afectadas las funciones que dependen de lo que cae', () => {
+  const st = base();
+  st.funciones = [fn('F1', { dependencias: dep(['A2']) }), fn('F2', { dependencias: dep(['A3']) }), fn('F3', { dependencias: dep([], ['F1']) })];
+  st.activos = [ac('A1', { tiempoRecuperacion: 1 }), ac('A2', { tiempoRecuperacion: 1, dependeDe: ['A1'] }), ac('A3', { tiempoRecuperacion: 1 })];
+  const r = E.escenario(st, { tipo: 'activos', activos: ['A1'], proveedores: [], activacion: false });
+  assert.deepEqual(r.funciones.filter((x) => x.afectada).map((x) => x.id).sort(), ['F1', 'F3']);
+});
+
+test('mejoras: el plan consigue lo mismo que todo en hot y no le sobra ningún cambio', () => {
+  for (const id of ['techserv', 'hospital', 'ayuntamiento']) {
+    const st = caso(id); const m = E.mejoras(st); const tarde = (cambios) => E.calcular(E.conCambios(st, cambios), { hoy: HOY }).funciones.filter((x) => x.cumpleRto === false).map((x) => x.id);
+    const todo = Object.fromEntries(st.activos.map((a) => [a.id, 'hot']));
+    assert.deepEqual(tarde(m.cambios), tarde(todo), id);
+    for (const k of Object.keys(m.cambios)) { const menos = { ...m.cambios }; delete menos[k]; assert.ok(E.calcular(E.conCambios(st, menos), { hoy: HOY }).kpi.exposicion > E.calcular(E.conCambios(st, m.cambios), { hoy: HOY }).kpi.exposicion || tarde(menos).length > tarde(m.cambios).length, `${id}: sobra ${k}`); }
+  }
+  const st = caso('techserv'); const antes = JSON.stringify(st); E.mejoras(st); assert.equal(JSON.stringify(st), antes, 'no modifica el proyecto');
+});
+
+test('agenda: vencido, nunca hecho y fecha planificada solo para el ciclo en curso', () => {
+  const st = base();
+  st.funciones = [fn('F1', { dependencias: dep(['A1']) })];
+  st.activos = [ac('A1', { tiempoRecuperacion: 1, datos: true, backup: { tipo: 'Diaria', frecuenciaHoras: 1, ultimaRestauracion: '2026-08-01', resultado: 'OK' } })];
+  const ag = () => E.agenda(st, E.calcular(st, { hoy: HOY })); const rest = () => ag().find((x) => x.tipo === 'restauracion');
+  assert.equal(rest().limite, '2026-08-31'); assert.equal(rest().vencida, true);
+  assert.equal(ag().find((x) => x.tipo === 'ejercicio').nunca, true);
+  st.agenda = { 'rest:A1': { fecha: '2026-10-10', base: '2026-08-01' } };
+  assert.equal(rest().fecha, '2026-10-10');
+  st.activos[0].backup.ultimaRestauracion = '2026-10-01';
+  assert.notEqual(rest().fecha, '2026-10-10', 'hecha la restauración, la fecha planificada caduca');
+});
+
+test('agenda: el .ics cumple RFC 5545 (CRLF, líneas de 75 octetos, escapes, UID estable)', () => {
+  const ev = [{ key: 'rest:A-01', fecha: '2026-12-31', titulo: 'Restauración; ñandú, «copia» ' + 'á'.repeat(90), detalle: 'Uno\nDos' }];
+  const t = E.aIcs(ev, { dominio: 'p1' });
+  assert.ok(t.endsWith('END:VCALENDAR\r\n')); assert.ok(!/[^\r]\n/.test(t));
+  for (const l of t.split('\r\n')) assert.ok(Buffer.byteLength(l) <= 75, l);
+  const u = t.replace(/\r\n /g, '');
+  assert.match(u, /SUMMARY:Restauración\\; ñandú\\, «copia» á{90}/); assert.match(u, /DESCRIPTION:.*Uno\\nDos/);
+  assert.match(u, /DTSTART;VALUE=DATE:20261231\r\nDTEND;VALUE=DATE:20270101/);
+  const uid = (x) => x.match(/UID:(.+)/)[1]; assert.equal(uid(t), uid(E.aIcs(ev, { dominio: 'p1' }))); assert.notEqual(uid(t), uid(E.aIcs(ev, { dominio: 'p2' })));
 });
